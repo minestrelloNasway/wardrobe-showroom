@@ -99,6 +99,7 @@ export function createMaterials() {
   // Powder-coated warm white steel (dome ribs, mullions)
   M.steel = new THREE.MeshStandardMaterial({ color: 0xf1eee9, metalness: 0.1, roughness: 0.45 });
   M.shadowGap = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 });
+  M.deckReveal = new THREE.MeshStandardMaterial({ color: 0x5b5046, roughness: 0.95 });
 
   // Neon / LED light lines: unlit warm white, picked up by bloom.
   M.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.66, 0.36).multiplyScalar(3.4), fog: false, side: THREE.DoubleSide });

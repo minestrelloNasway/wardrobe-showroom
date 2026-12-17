@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Batch, box, planarUVxz, flatRing, cylinderShell } from './geo.js';
 import { generateOlive, generateTopiary, mulberry32 } from './trees.js';
-import { addFoliageShading } from './foliage.js';
+import { addFoliageShading, addSightFade } from './foliage.js';
 import { addMacroVariation } from './materials.js';
 import { loadGLTF, pbrSet } from '../core/assets.js';
 import { ATRIUM } from './atrium.js';
@@ -24,9 +24,10 @@ export async function buildPark(M, F) {
     const outline = deckOutline();
     const toShape = (pts, S = THREE.Shape) => { const sh = new S(); pts.forEach((p, i) => (i ? sh.lineTo(p.x, -p.y) : sh.moveTo(p.x, -p.y))); sh.closePath(); return sh; };
     // dark recessed plinth under the overhang
-    const plinth = new THREE.ExtrudeGeometry(toShape(offsetPolygon(outline, -0.16)), { depth: 0.11, bevelEnabled: false, curveSegments: 1 });
+    // (a slim warm reveal: at eye level a tall black one reads as a heavy stripe)
+    const plinth = new THREE.ExtrudeGeometry(toShape(offsetPolygon(outline, -0.1)), { depth: 0.08, bevelEnabled: false, curveSegments: 1 });
     plinth.rotateX(-Math.PI / 2);
-    solid.add(M.shadowGap, plinth);
+    solid.add(M.deckReveal, plinth);
     // boards in the deck's own frame (u along its length), clipped to the outline shrunk by the nosing
     const c = Math.cos(DECK.rot), sn = Math.sin(DECK.rot);
     const toLocal = (p) => { const dx = p.x - DECK.x, dz = p.y - DECK.z; return { u: sn * dx + c * dz, v: c * dx - sn * dz }; };
@@ -76,9 +77,18 @@ export async function buildPark(M, F) {
     // oak nosing around the edge
     const ring = toShape(outline);
     ring.holes.push(toShape(offsetPolygon(outline, -0.14), THREE.Path));
-    const nosing = new THREE.ExtrudeGeometry(ring, { depth: 0.054, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 1 });
-    nosing.rotateX(-Math.PI / 2); nosing.translate(0, H - 0.057, 0);
-    planarUVxz(nosing, 1.2);
+    const nosing = new THREE.ExtrudeGeometry(ring, { depth: 0.084, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 1 });
+    {
+      // grain along the edge on the fascia (extrude side walls: u runs along the edge, v up), flat on top
+      const uv = nosing.attributes.uv;
+      for (const grp of nosing.groups) {
+        for (let q = grp.start; q < grp.start + grp.count; q++) {
+          const uu = uv.getX(q) / 1.2, vv = uv.getY(q) / 1.2;
+          if (grp.materialIndex === 1) uv.setXY(q, vv * 2.0, uu); else uv.setXY(q, uu, vv);
+        }
+      }
+    }
+    nosing.rotateX(-Math.PI / 2); nosing.translate(0, H - 0.087, 0);
     solid.add(M.oak, nosing);
   }
   M.oakDeck.vertexColors = true;
@@ -130,6 +140,7 @@ export async function buildPark(M, F) {
   // ---------- trees ----------
   const trees = new THREE.Group();
   trees.name = 'trees';
+  addSightFade(M.bark);
   const addTree = (opts, x, y, z, rotY) => {
     const t = generateOlive(opts);
     const wood = new THREE.Mesh(t.wood, M.bark);

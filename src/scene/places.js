@@ -132,7 +132,8 @@ export async function buildPlaces(M, placesCfg) {
   const wool = pbrSet('rug');
   const rugMat = withPlaceAccent(addMacroVariation(new THREE.MeshStandardMaterial({
     name: 'rug', map: wool.map, normalMap: wool.normalMap, normalScale: new THREE.Vector2(1.0, 1.0),
-    aoMap: wool.arm, aoMapIntensity: 0.7, color: new THREE.Color(1, 1, 1), roughness: 1, envMapIntensity: 0.55,
+    // the baked wool colour is a touch dark under the dome; lift it to just below the travertine, warm grey-beige
+    aoMap: wool.arm, aoMapIntensity: 0.6, color: new THREE.Color(1.36, 1.32, 1.26), roughness: 1, envMapIntensity: 0.55,
   }), { scale: 1.6, amount: 0.03, desat: 0.1 }));
   // matte, warm and light: a neutral stand-in until the scans arrive
   const mannequinMat = withPlaceAccent(new THREE.MeshStandardMaterial({

@@ -10,6 +10,7 @@
   </head>
   <body>
     <div id="app"></div>
+    <div class="veil" id="veil"></div>
 
     <div id="loader" class="loader">
       <div class="loader__inner">
@@ -21,6 +22,8 @@
     </div>
 
     <div id="ui" class="ui" hidden>
+      <!-- walking on a touch screen: a touch anywhere in the left part brings the stick under the thumb -->
+      <div class="joyzone" id="joyzone" hidden><div class="joy" id="joy"><div class="joy__base"><div class="joy__knob"></div></div></div></div>
       <header class="brand">
         <div class="brand__eyebrow" id="brand-eyebrow">Личная коллекция</div>
         <h1 class="brand__title" id="brand-title">Гардероб</h1>
@@ -28,11 +31,13 @@
       </header>
 
       <div class="quality" role="radiogroup" aria-label="Качество">
+        <button data-q="auto" role="radio" title="Подстраивается под устройство и режим">Авто</button>
         <button data-q="normal" role="radio">Обычное</button>
         <button data-q="ultra" role="radio">Ultra</button>
       </div>
 
       <div class="hint" id="hint"></div>
+      <button class="action" id="action" type="button"></button>
 
       <nav class="dock" id="dock">
         <div class="dock__views" id="views"></div>
@@ -56,7 +61,6 @@
         <footer class="sheet__foot"><button id="col-reset">Сбросить расстановку</button></footer>
       </section>
 
-      <div class="joy" id="joy" hidden><div class="joy__base"><div class="joy__knob"></div></div></div>
     </div>
 
     <script type="module" src="/src/main.js"></script>

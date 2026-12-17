@@ -6,12 +6,13 @@ import '@fontsource-variable/manrope/index.css';
 import './styles.css';
 
 import * as THREE from 'three';
-import { createRenderer, PostFX, PRESETS, isMobile } from './core/renderer.js';
+import { createRenderer, PostFX, isMobile } from './core/renderer.js';
+import { QualityManager, QUALITY } from './core/quality.js';
 import { Progress, setMaxAnisotropy } from './core/assets.js';
 import { loadConfig, loadAssignment, saveAssignment, clearAssignment } from './core/config.js';
 import { Collection, plural } from './core/collection.js';
 import { CameraRig } from './core/rig.js';
-import { Input, Joystick } from './core/input.js';
+import { Input, FloatingStick } from './core/input.js';
 import { createMaterials, globalUniforms } from './scene/materials.js';
 import { buildAtrium } from './scene/atrium.js';
 import { setupLighting, loadSky, bakeEnvironment, UPPER_LAYER } from './scene/lighting.js';
@@ -43,30 +44,19 @@ const post = new PostFX(renderer, scene, camera);
 
 const app = {
   sun: null, places: [], assignment: [], rig: null, config: null, fixedDt: 0, shadowDirty: true, frame: 0,
-  dpr: 1, perf: { acc: 0, n: 0, t: 0 },
 };
 window.__app = app;
 
-const qualityKey = params.get('q') || localStorage.getItem('quality') || (isMobile ? 'normal' : 'ultra');
-applyQuality(qualityKey);
-if (params.has('noao')) post.ao.enabled = false; // debug: compare without ambient occlusion
-
-function applyQuality(key) {
-  const preset = PRESETS[key] || PRESETS.normal;
-  app.preset = preset;
-  app.dpr = Math.min(window.devicePixelRatio, preset.maxDpr);
-  renderer.setPixelRatio(app.dpr);
-  post.setQuality(preset);
-  if (app.sun) {
-    app.sun.shadow.mapSize.set(preset.shadow, preset.shadow);
-    app.sun.shadow.radius = preset.shadowSpacing;
-    app.sun.shadow.map?.dispose();
-    app.sun.shadow.map = null;
-    app.shadowDirty = true;
-  }
-  onResize();
+// quality: automatic by default; «Обычное» / «Ultra» are a manual priority over it (remembered)
+const quality = new QualityManager({ renderer, post, resize: () => onResize(), isMobile });
+app.quality = quality;
+quality.onChange((key) => {
   document.querySelectorAll('.quality button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === key)));
-}
+  app.shadowDirty = true;
+});
+const savedQuality = localStorage.getItem('quality.v2');
+quality.setManual(params.get('q') || (QUALITY[savedQuality] ? savedQuality : 'auto'));
+if (params.has('noao')) post.ao.enabled = false; // debug: compare without ambient occlusion
 
 async function init() {
   const configP = loadConfig();
@@ -75,8 +65,7 @@ async function init() {
   loadSky(scene);
   const { sun, hemi } = setupLighting(scene);
   app.sun = sun;
-  sun.shadow.mapSize.set(app.preset.shadow, app.preset.shadow);
-  sun.shadow.radius = app.preset.shadowSpacing;
+  app.M = M;
   scene.add(buildAtrium(M).root);
   const F = createFoliageMaterials();
   const config = await configP;
@@ -94,6 +83,7 @@ async function init() {
   app.assignment = loadAssignment(config);
   applyAssignment({ scans: false });
   app.atmosphere = new Atmosphere({ scene, sun, hemi, post });
+  quality.attach({ sun, nearMaterials: [{ mat: M.floor, name: 'travertine4k' }, { mat: M.oakDeck, name: 'oak4k' }] });
   doneBuild();
 
   await new Promise((res) => {
@@ -148,7 +138,7 @@ function assign(placeIndex, lookId) {
   if (rig.mode === 'podium' && rig.podium === placeIndex) {
     app.atmosphere.set(app.places[placeIndex].styleKey, 1.0);
     placeHint(placeIndex);
-  } else rig.flyTo(`podium-${placeIndex}`);
+  } else approach(placeIndex);
 }
 
 function placeLabel(i) {
@@ -213,20 +203,21 @@ function buildUI() {
   $('brand-count').textContent = plural(cfg.looks.length, 'образ', 'образа', 'образов');
 
   const views = $('views');
-  const mk = (name, label, title, cls = '') => {
+  const mk = (name, label, title, cls = '', onClick = () => rig.flyTo(name)) => {
     const b = document.createElement('button');
     b.textContent = label;
     b.dataset.view = name;
     b.title = title;
     if (cls) b.className = cls;
-    b.addEventListener('click', () => rig.flyTo(name));
+    b.addEventListener('click', onClick);
     views.appendChild(b);
     return b;
   };
   mk('overview', 'Общий план', 'Общий план');
   mk('deck', 'Площадка', 'Площадка');
   const sep = document.createElement('span'); sep.className = 'sep'; views.appendChild(sep);
-  for (let i = 0; i < app.places.length; i++) mk(`podium-${i}`, String(i + 1), placeLabel(i), 'num');
+  // a number takes the visitor (on foot) to a step in front of that look; «Осмотреть» is then one tap away
+  for (let i = 0; i < app.places.length; i++) mk(`podium-${i}`, String(i + 1), placeLabel(i), 'num', () => approach(i));
   // on a narrow phone the row may not fit: only then scroll it and fade its right edge
   const fitViews = () => views.classList.toggle('is-overflow', views.scrollWidth > views.clientWidth + 1);
   new ResizeObserver(fitViews).observe(views);
@@ -247,26 +238,30 @@ function buildUI() {
     } else if (b.dataset.mode === 'cinematic') {
       if (rig.cinematic) rig.stopCinematic(); else rig.startCinematic();
     } else if (b.dataset.mode === 'walk') {
-      if (rig.view === 'walk') rig.flyTo('overview'); else rig.startWalk();
+      if (rig.view !== 'walk') rig.startWalk();
+      else hint(isTouch ? 'Слева — идти · справа — смотреть' : 'WASD — идти · мышь — смотреть', 3200);
     }
     syncUI();
   }));
 
-  const joy = $('joy');
-  new Joystick(joy, (x, y) => rig.walk.move.set(x, y));
+  const joyzone = $('joyzone');
+  const stick = new FloatingStick(joyzone, $('joy'), (x, y) => rig.walk.move.set(x, y));
+  $('action').addEventListener('click', doAction);
 
   rig.addEventListener('view', (e) => {
     syncUI();
     const { name, mode } = e.detail;
     const dur = rig.flight?.dur ?? 1.2;
+    // «Осмотреть» gets the best picture; the switch lands mid-flight, where motion blur hides it
+    quality.setContext(mode === 'podium' ? 'inspect' : 'walk', mode === 'podium' ? dur * 0.6 : 0);
     app.atmosphere.set(mode === 'podium' ? app.places[Number(name.split('-')[1])].styleKey : 'neutral', dur);
     if (mode === 'podium') placeHint(Number(name.split('-')[1]));
-    else if (mode === 'walk') hint(isTouch ? 'Джойстик — идти · справа — осмотреться' : 'WASD — идти · мышь — осмотреться', 4200);
+    else if (mode === 'walk' && !app.walkHinted) { app.walkHinted = true; hint(isTouch ? 'Слева — идти · справа — смотреть' : 'WASD — идти · мышь — смотреть', 4200); }
     else hint('');
   });
   rig.addEventListener('arrive', syncUI);
-  rig.addEventListener('walkstart', () => { if (isTouch) joy.hidden = false; syncUI(); });
-  rig.addEventListener('walkend', () => { joy.hidden = true; rig.walk.move.set(0, 0); syncUI(); });
+  rig.addEventListener('walkstart', () => { if (isTouch) { joyzone.hidden = false; stick.rest(); } syncUI(); });
+  rig.addEventListener('walkend', () => { joyzone.hidden = true; rig.walk.move.set(0, 0); syncUI(); });
   rig.addEventListener('cinematic', () => { syncUI(); setIdle(false); });
   rig.addEventListener('cinematicend', () => { syncUI(); setIdle(false); });
 
@@ -286,7 +281,7 @@ function buildUI() {
         p.spin += turn;
         p.dragVel = turn / Math.max(app.lastDt || 1 / 60, 1 / 120);
         p.dragging = true;
-        rig.orbitBy(0, -(dy / h) * 1.2);
+        rig.panInspect((dy / h) * 1.6); // up and down the figure: from the shoes to the collar
       } else if (rig.mode === 'orbit') {
         rig.orbitBy(-(dx / h) * 3.4, -(dy / h) * 2.2);
       }
@@ -295,15 +290,17 @@ function buildUI() {
     onWheel: (dy) => rig.zoomBy(Math.exp(dy * 0.0012)),
     onTap: (x, y) => {
       const i = pickPodium(x, y);
-      if (i >= 0 && !(rig.mode === 'podium' && rig.podium === i)) rig.flyTo(`podium-${i}`);
+      if (i >= 0 && !(rig.mode === 'podium' && rig.podium === i)) approach(i);
     },
     onKey: (e, down) => {
       if (down) {
         if (rig.cinematic && e.code !== 'KeyC') rig.stopCinematic();
         const digit = /^Digit([1-9])$/.exec(e.code);
         if (e.code === 'Escape' && app.collection.isOpen) app.collection.close();
-        else if (digit && Number(digit[1]) <= app.places.length) rig.flyTo(`podium-${Number(digit[1]) - 1}`);
-        else if (e.code === 'Digit0' || (e.code === 'Escape' && rig.mode !== 'orbit')) rig.flyTo('overview');
+        else if (e.code === 'Escape' && rig.mode === 'podium') rig.back();
+        else if ((e.code === 'KeyE' || e.code === 'Enter') && app.action) doAction();
+        else if (digit && Number(digit[1]) <= app.places.length) approach(Number(digit[1]) - 1);
+        else if (e.code === 'Digit0') rig.flyTo('overview');
         else if (e.code === 'KeyC') { if (rig.cinematic) rig.stopCinematic(); else rig.startCinematic(); }
         rig.walk.keys.add(e.code);
       } else rig.walk.keys.delete(e.code);
@@ -376,6 +373,110 @@ function rayCylinder(ray, c, rad, y0, y1) {
   return Infinity;
 }
 
+// ------------------------------------------------------------------ on foot: approach, hop, «Осмотреть»
+const chestOf = (i) => { const c = app.places[i].centre; return new THREE.Vector3(c.x, c.y + 1.05, c.z); };
+
+/** The pose a step in front of look i, nudged out of any bed or figure it would stand in. */
+function poseFor(i) {
+  const pose = app.rig.walkPoseFor(i);
+  const q = pose.pos.clone();
+  collide(q);
+  return q.distanceTo(pose.pos) > 0.01 ? app.rig.poseLookingAt(q, chestOf(i)) : pose;
+}
+
+/** Can one walk straight from a to b without touching anything? */
+function pathClear(a, b) {
+  const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(2, Math.ceil(d / 0.2));
+  const p = new THREE.Vector3(), q = new THREE.Vector3();
+  for (let k = 1; k < n; k++) {
+    p.set(a.x + ((b.x - a.x) * k) / n, 0, a.z + ((b.z - a.z) * k) / n);
+    q.copy(p);
+    collide(q);
+    if (q.distanceToSquared(p) > 1e-4) return false;
+  }
+  return true;
+}
+
+/**
+ * Buttons 1-N, taps on a figure, a new look from the collection: go and stand in front of it.
+ * Nearby and in the clear: a short walk. Otherwise no long flight across the hall: a brief dip
+ * through the paper colour, then the last metre on foot.
+ */
+function approach(i) {
+  const rig = app.rig;
+  if (app.collection?.isOpen) app.collection.close();
+  const pose = poseFor(i);
+  app.focusIndex = i; // keep its line of sight clear on the way (cleared when the visitor walks off)
+  if (rig.mode === 'walk') {
+    if (rig.walk.glide) return;
+    const from = rig.walk.pos, d = Math.hypot(pose.pos.x - from.x, pose.pos.z - from.z);
+    if (d < 0.25) { rig.glideTo(pose, { duration: 0.6 }); return; }
+    if (d < 7.5 && pathClear(from, pose.pos)) { rig.glideTo(pose, { duration: THREE.MathUtils.clamp(0.75 + d * 0.13, 0.8, 1.7) }); return; }
+  } else if (rig.mode !== 'flight' && camera.position.distanceTo(pose.pos) < 6.5) {
+    rig.flyToWalk(pose, { duration: 1.2 });
+    return;
+  }
+  hop(pose);
+}
+
+let hopping = false;
+function hop(pose) {
+  if (hopping) return;
+  hopping = true;
+  const veil = $('veil');
+  veil.classList.add('is-on');
+  setTimeout(() => {
+    // land a metre back on the same line and walk the rest as the veil lifts
+    const rig = app.rig;
+    const fwd = rig.poseForward(pose).setY(0).normalize();
+    const back = pose.pos.clone().addScaledVector(fwd, -1.0);
+    collide(back);
+    const pre = pathClear(back, pose.pos) ? { pos: back, yaw: pose.yaw, pitch: pose.pitch } : pose;
+    rig.jumpToWalk(pre);
+    rig.glideTo(pose, { duration: 1.15 });
+    post.motionBlur.reset();
+    requestAnimationFrame(() => veil.classList.remove('is-on'));
+    hopping = false;
+  }, 260);
+}
+
+/** «Осмотреть» when a look is close and in front; «Назад» while looking at one. */
+function updateAction() {
+  const rig = app.rig;
+  let next = null;
+  if (rig.mode === 'podium') next = { kind: 'back' };
+  else if (rig.mode === 'walk' && rig.walk.glide && !hopping) {
+    // on the way to a look: offer it already (never the one left behind)
+    if (app.focusIndex != null && app.places[app.focusIndex]?.lookId) next = { kind: 'inspect', i: app.focusIndex };
+  } else if (rig.mode === 'walk' && !hopping) {
+    if (rig.walk.vel.lengthSq() > 0.04) app.focusIndex = null; // walked off on their own
+    const w = rig.walk, fx = -Math.sin(w.yaw), fz = -Math.cos(w.yaw);
+    let best = -1, bestD = 2.75;
+    app.places.forEach((p, i) => {
+      if (!p.lookId) return;
+      const dx = p.centre.x - w.pos.x, dz = p.centre.z - w.pos.z, d = Math.hypot(dx, dz);
+      if (d < bestD && (dx * fx + dz * fz) / d > 0.6) { best = i; bestD = d; }
+    });
+    if (best >= 0) next = { kind: 'inspect', i: best };
+  }
+  const key = next ? `${next.kind}${next.i ?? ''}` : '';
+  if (key === app.actionKey) return;
+  app.actionKey = key;
+  app.action = next;
+  const el = $('action');
+  if (next?.kind === 'inspect') el.innerHTML = `Осмотреть <small>${placeLabel(next.i)}</small>`;
+  else if (next?.kind === 'back') el.innerHTML = '<i>←</i> Назад';
+  el.classList.toggle('is-on', !!next);
+  document.querySelectorAll('#views button.num').forEach((b, i) => b.classList.toggle('is-near', next?.kind === 'inspect' && next.i === i));
+}
+
+function doAction() {
+  const a = app.action;
+  if (!a) return;
+  if (a.kind === 'inspect') app.rig.inspect(a.i);
+  else app.rig.back();
+}
+
 // walking: keep out of the beds, the figures, the planter, urns, bowls and the walls (rugs are walkable)
 function collide(pos) {
   const pr = 0.3;
@@ -408,17 +509,26 @@ function start() {
   $('loader').classList.add('is-done');
   $('ui').hidden = false;
   const rig = app.rig;
-  if (!params.get('cam') && !params.get('view') && !params.has('nointro')) {
-    // short establishing move into the overview
-    rig.s.theta -= 0.55; rig.s.radius += 0.3; rig.goal = { ...rig.s };
-    rig.update(0);
-    rig.flyTo('overview', { duration: 2.8 });
+  if (!params.get('cam') && !params.get('view')) {
+    // the visit starts on foot at the entrance side; the intro cranes down into the visitor's eyes
+    const pose = rig.entrancePose();
+    if (params.has('nointro')) rig.jumpToWalk(pose);
+    else {
+      // high over the entrance, looking down over the deck; the crane only descends and steps in,
+      // so it never crosses a crown on the way
+      const out = pose.pos.clone().setY(0).normalize();
+      const from = pose.pos.clone().addScaledVector(out, 1.1).setY(4.4);
+      const fwd = rig.poseForward(pose).setY(0).normalize();
+      const at = pose.pos.clone().addScaledVector(fwd, 9).setY(0.2);
+      rig.introToWalk(from, at, pose, { duration: 3.2 });
+    }
   }
-  if (rig.mode === 'podium') app.atmosphere.set(app.places[rig.podium].styleKey, 0.01);
+  if (rig.mode === 'podium') { app.atmosphere.set(app.places[rig.podium].styleKey, 0.01); quality.setContext('inspect'); }
   if (params.get('fly')) rig.flyTo(params.get('fly'));
-  if (params.has('fixeddt')) app.fixedDt = 1 / 60;
+  if (params.has('fixeddt')) app.fixedDt = Number(params.get('fixeddt')) || 1 / 60;
   // test hooks (frame-accurate capture of camera moves)
   app.pause = () => renderer.setAnimationLoop(null);
+  app.resume = () => renderer.setAnimationLoop(frame);
   app.step = (n = 1) => { for (let k = 0; k < n; k++) frame(performance.now()); };
   renderer.setAnimationLoop(frame);
 }
@@ -429,6 +539,21 @@ const NEAR_FADE = {
   orbit: new THREE.Vector2(2.0, 3.2),
   flight: new THREE.Vector2(1.8, 3.2),
 };
+
+/** Clear the line of sight to the look being approached («Осмотреть» candidate, glide target) or inspected. */
+const focusWorld = new THREE.Vector3();
+function updateFocusFade(k) {
+  const rig = app.rig, u = foliageUniforms.uFocus.value;
+  let i = -1;
+  if (rig.mode === 'podium') i = rig.podium;
+  else if (rig.mode === 'flight' && rig.flight?.name?.startsWith('podium')) i = Number(rig.flight.name.split('-')[1]);
+  else if (rig.mode === 'walk') i = app.focusIndex ?? (app.action?.kind === 'inspect' ? app.action.i : -1);
+  if (i >= 0) {
+    focusWorld.copy(chestOf(i)).applyMatrix4(camera.matrixWorldInverse);
+    u.x = focusWorld.x; u.y = focusWorld.y; u.z = focusWorld.z;
+  }
+  u.w += ((i >= 0 ? 1 : 0) - u.w) * k;
+}
 
 function frame(time) {
   timer.update(time);
@@ -457,37 +582,22 @@ function frame(time) {
   foliageUniforms.uSunView.value.copy(app.sun.position).sub(app.sun.target.position).normalize().transformDirection(camera.matrixWorldInverse);
   // leaves near the lens dissolve, a wider band around the hall and in flights, a narrow one on foot
   const fade = NEAR_FADE[rig.mode] ?? NEAR_FADE.orbit;
-  foliageUniforms.uNearFade.value.lerp(fade, app.fixedDt ? 1 : 1 - Math.exp(-3 * dt));
+  const kf = app.fixedDt ? 1 : 1 - Math.exp(-3 * dt);
+  foliageUniforms.uNearFade.value.lerp(fade, kf);
+  updateFocusFade(kf);
 
   // shadows are static unless a turntable turns; on "normal" they refresh at half rate
-  if (app.shadowDirty && (!app.preset.adaptive || app.frame % 2 === 0)) {
+  if (app.shadowDirty && (quality.key === 'ultra' || app.frame % 2 === 0)) {
     renderer.shadowMap.needsUpdate = true;
     app.shadowDirty = false;
   }
+  updateAction();
   post.render(dt);
-  adaptResolution(dt);
+  // the governor only judges frames where nothing is being rebuilt (not mid-flight, not before the first second)
+  quality.update(dt, { measuring: !app.fixedDt && app.frame > 60 && rig.mode !== 'flight' });
   if (++app.frame === 4) document.title = 'ready';
 }
 
-/** "normal" preset: trade pixel ratio for a steady frame rate. */
-function adaptResolution(dt) {
-  const P = app.preset;
-  if (!P.adaptive || app.fixedDt) return;
-  const f = app.perf;
-  f.acc += dt; f.n++; f.t += dt;
-  if (f.t < 1.5) return;
-  const avg = f.acc / f.n;
-  f.acc = 0; f.n = 0; f.t = 0;
-  const max = Math.min(window.devicePixelRatio, P.maxDpr);
-  let next = app.dpr;
-  if (avg > 1 / 50) next = Math.max(P.minDpr, app.dpr - 0.25);
-  else if (avg < 1 / 58 && app.dpr < max) next = Math.min(max, app.dpr + 0.125);
-  if (next !== app.dpr) {
-    app.dpr = next;
-    renderer.setPixelRatio(next);
-    onResize();
-  }
-}
 
 function onResize() {
   const w = container.clientWidth, h = container.clientHeight;
@@ -499,8 +609,8 @@ function onResize() {
 window.addEventListener('resize', onResize);
 
 document.querySelectorAll('.quality button').forEach((b) => b.addEventListener('click', () => {
-  localStorage.setItem('quality', b.dataset.q);
-  applyQuality(b.dataset.q);
+  localStorage.setItem('quality.v2', b.dataset.q);
+  quality.setManual(b.dataset.q);
 }));
 
 init().catch((e) => { console.error(e); $('loader-pct').textContent = 'Ошибка загрузки'; });

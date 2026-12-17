@@ -36,7 +36,8 @@ export class CameraRig extends EventTarget {
 
     this.flight = null;
     this.cine = { t: 0, w: 0, base: null };
-    this.walk = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, eye: 1.62, vel: new THREE.Vector3(), move: new THREE.Vector2(), keys: new Set() };
+    this.walk = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, eye: 1.68, vel: new THREE.Vector3(), move: new THREE.Vector2(), keys: new Set(), glide: null, ground: 0 };
+    this.walkReturn = null; // where «Назад» returns to after «Осмотреть»
     this.focus = new THREE.Vector3(0, 1.2, 0);
     this._v = new THREE.Vector3();
     this._sph = new THREE.Spherical();
@@ -71,7 +72,7 @@ export class CameraRig extends EventTarget {
   }
 
   limitsFor(mode, view = this.view) {
-    if (mode === 'podium') return { rMin: 1.9, rMax: 4.2, phiMin: 1.2, phiMax: 1.62, maxH: 5.9 };
+    if (mode === 'podium') return { rMin: 1.15, rMax: 4.2, phiMin: 1.2, phiMax: 1.62, maxH: 5.9 }; // close enough for the fabric and the shoes
     // around the hall: under the ceiling ring, never through the olive's crown (the walls are kept by keepInside)
     return { rMin: 8.5, rMax: 14.0, phiMin: 0.95, phiMax: 1.48, maxH: 6.0 };
   }
@@ -130,7 +131,7 @@ export class CameraRig extends EventTarget {
     this.fov = THREE.MathUtils.lerp(f.fov0, f.fov1, e);
     if (f.t >= 1 && f.toMode === 'walk') {
       this.flight = null;
-      this.enterWalk();
+      this.enterWalk(f.pose);
       return;
     }
     if (f.t >= 1) {
@@ -249,33 +250,141 @@ export class CameraRig extends EventTarget {
   }
 
   // ------------------------------------------------------------ walk
+  /** Where a visit starts: on foot at the entrance side, looking past the olive at the looks. */
+  entrancePose() {
+    const portrait = this.camera.aspect < 0.8;
+    const pos = portrait ? new THREE.Vector3(-1.4, 0, 10.5) : new THREE.Vector3(0.6, 0, 10.9);
+    const at = portrait ? new THREE.Vector3(3.0, 1.25, -1.5) : new THREE.Vector3(1.2, 1.25, -0.6);
+    return this.poseLookingAt(pos, at);
+  }
+
+  /** Eye-level pose a step in front of look i, facing it (chest at the centre of the frame). */
+  walkPoseFor(i, dist = 2.35) {
+    const c = this.podiumPosition(i), f = this.podiumAngle(i);
+    const pos = new THREE.Vector3(c.x + Math.sin(f) * dist, 0, c.z + Math.cos(f) * dist);
+    return this.poseLookingAt(pos, new THREE.Vector3(c.x, c.y + 1.05, c.z));
+  }
+
+  poseLookingAt(pos, at) {
+    const eyeY = this.walk.eye + this.groundAt(pos.x, pos.z);
+    const dx = at.x - pos.x, dz = at.z - pos.z;
+    return { pos: pos.clone(), yaw: Math.atan2(-dx, -dz), pitch: Math.atan2(at.y - eyeY, Math.hypot(dx, dz)) };
+  }
+
+  poseForward(pose, out = new THREE.Vector3()) {
+    return out.set(-Math.sin(pose.yaw) * Math.cos(pose.pitch), Math.sin(pose.pitch), -Math.cos(pose.yaw) * Math.cos(pose.pitch));
+  }
+
+  currentWalkPose() {
+    const w = this.walk;
+    return { pos: w.pos.clone(), yaw: w.yaw, pitch: w.pitch };
+  }
+
+  /** «Прогулка»: back on foot where the visitor left off (or at the entrance). */
   startWalk() {
+    this.flyToWalk(this.walkReturn ?? this.entrancePose());
+  }
+
+  /** Fly (crane move round the hall) into a walking pose, then hand over to walking. */
+  flyToWalk(pose, { duration } = {}) {
     this.stopCinematic(false);
-    const start = new THREE.Vector3(0, 0, 11.2);
     const fromPos = this.camera.position.clone();
-    const a0 = Math.atan2(fromPos.x, fromPos.z);
-    const look = new THREE.Vector3(0, 1.35, 0);
-    // flight into the walk pose, then hand over
+    const a0 = Math.atan2(fromPos.x, fromPos.z), a1 = Math.atan2(pose.pos.x, pose.pos.z);
+    const da = wrapPi(a1 - a0);
+    const y1 = this.walk.eye + this.groundAt(pose.pos.x, pose.pos.z);
+    const toPos = new THREE.Vector3(pose.pos.x, y1, pose.pos.z);
+    const dist = fromPos.distanceTo(toPos);
+    const swing = Math.min(1, Math.abs(da) / 0.6) * (Math.hypot(fromPos.x, fromPos.z) > 3 ? 1 : 0);
+    const dur = duration ?? THREE.MathUtils.clamp(0.95 + Math.abs(da) * 0.18 + dist * 0.015, 1.0, 1.6);
     this.flight = {
-      t: 0, dur: 1.3, a0, da: wrapPi(Math.atan2(start.x, start.z) - a0), r0: Math.hypot(fromPos.x, fromPos.z), r1: 11.2,
-      y0: fromPos.y, y1: this.walk.eye, outW: 0, rOut: 11.2, lift: 0.3, fromTarget: this.currentLookTarget(), toTarget: look,
-      fov0: this.fov, fov1: this.baseFov + 6, dest: null, toMode: 'walk', name: 'walk',
+      t: 0, dur, a0, da, r0: Math.hypot(fromPos.x, fromPos.z), r1: Math.hypot(pose.pos.x, pose.pos.z),
+      y0: fromPos.y, y1, outW: swing, rOut: 6.3,
+      lift: swing * Math.max(0, 5.3 - Math.max(fromPos.y, y1)) + Math.min(0.3, dist * 0.02),
+      fromTarget: this.currentLookTarget(), toTarget: toPos.clone().addScaledVector(this.poseForward(pose), 4),
+      fov0: this.fov, fov1: this.walkFov(), dest: null, toMode: 'walk', name: 'walk', pose,
     };
+    if (this.mode === 'walk') this.dispatchEvent(new Event('walkend'));
     this.mode = 'flight';
     this.view = 'walk';
     this.podium = -1;
     this.dispatchEvent(new CustomEvent('view', { detail: { name: 'walk', mode: 'walk' } }));
   }
 
-  enterWalk() {
+  walkFov() { return this.baseFov + 6; }
+
+  /** The opening shot: from a free pose (high over the entrance) straight down into the visitor's eyes. */
+  introToWalk(fromPos, lookAt, pose, { duration = 3.0 } = {}) {
+    this.stopCinematic(false);
+    this.camera.position.copy(fromPos);
+    this.camera.lookAt(lookAt);
+    this.mode = 'flight'; // so the flight starts from this gaze, not from the orbit target
+    this.flyToWalk(pose, { duration });
+  }
+
+  /** Snap into walking (initial pose, or behind the veil of a short hop). */
+  jumpToWalk(pose) {
+    this.stopCinematic(false);
+    this.flight = null;
+    const w = this.walk;
+    w.pos.copy(pose.pos); w.pos.y = 0;
+    w.yaw = pose.yaw; w.pitch = pose.pitch;
+    w.vel.set(0, 0, 0); w.glide = null;
+    w.ground = this.groundAt(w.pos.x, w.pos.z);
+    this.fov = this.goalFov = this.walkFov();
+    const wasWalking = this.mode === 'walk';
+    this.mode = 'walk'; this.view = 'walk'; this.podium = -1;
+    if (!wasWalking) {
+      this.dispatchEvent(new CustomEvent('view', { detail: { name: 'walk', mode: 'walk' } }));
+      this.dispatchEvent(new Event('walkstart'));
+    }
+    this.updateWalk(0, null);
+  }
+
+  /** A short walk along a clear path to a pose: eased, at eye level, no input until it settles. */
+  glideTo(pose, { duration = 1.0 } = {}) {
+    const w = this.walk;
+    if (this.mode !== 'walk') return;
+    w.vel.set(0, 0, 0);
+    w.glide = { t: 0, dur: duration, from: this.currentWalkPose(), to: pose };
+  }
+
+  enterWalk(pose = null) {
     const w = this.walk;
     w.pos.set(this.camera.position.x, 0, this.camera.position.z);
-    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
-    w.yaw = Math.atan2(-dir.x, -dir.z);
-    w.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
-    w.vel.set(0, 0, 0);
+    if (pose) { w.yaw = pose.yaw; w.pitch = pose.pitch; } else {
+      const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      w.yaw = Math.atan2(-dir.x, -dir.z);
+      w.pitch = Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1));
+    }
+    w.vel.set(0, 0, 0); w.glide = null;
+    w.ground = this.groundAt(w.pos.x, w.pos.z);
     this.mode = 'walk';
     this.dispatchEvent(new Event('walkstart'));
+    this.dispatchEvent(new CustomEvent('arrive', { detail: { name: 'walk', mode: 'walk' } }));
+  }
+
+  /** «Осмотреть»: remember where the visitor stood, then come up to the look. */
+  inspect(i) {
+    if (this.mode === 'walk') {
+      const g = this.walk.glide; // tapped on the way: «Назад» lands where the walk was heading
+      this.walkReturn = g ? { pos: g.to.pos.clone(), yaw: g.to.yaw, pitch: g.to.pitch } : this.currentWalkPose();
+      this.walk.glide = null;
+    }
+    this.flyTo(`podium-${i}`);
+  }
+
+  /** «Назад» from «Осмотреть»: on foot again, where the visitor stood (or a step in front of the look). */
+  back() {
+    const i = this.podium;
+    const pose = this.walkReturn ?? (i >= 0 ? this.walkPoseFor(i) : this.entrancePose());
+    this.flyToWalk(pose, { duration: 1.1 });
+  }
+
+  /** Vertical drag in «Осмотреть»: slide along the figure, from the shoes to the collar. */
+  panInspect(dy) {
+    if (this.mode !== 'podium') return;
+    const c = this.podiumPosition(this.podium);
+    this.goalTarget.y = THREE.MathUtils.clamp(this.goalTarget.y + dy, c.y + 0.25, c.y + 1.62);
   }
 
   look(dx, dy) {
@@ -286,6 +395,16 @@ export class CameraRig extends EventTarget {
 
   updateWalk(dt, collide) {
     const w = this.walk;
+    if (w.glide) {
+      const g = w.glide;
+      g.t = Math.min(1, g.t + dt / g.dur);
+      const e = smoother(g.t);
+      w.pos.lerpVectors(g.from.pos, g.to.pos, e); w.pos.y = 0;
+      w.yaw = g.from.yaw + wrapPi(g.to.yaw - g.from.yaw) * e;
+      w.pitch = THREE.MathUtils.lerp(g.from.pitch, g.to.pitch, e);
+      if (g.t >= 1) { w.glide = null; this.dispatchEvent(new CustomEvent('arrive', { detail: { name: 'walk', mode: 'walk' } })); }
+      return this.placeWalkCamera(dt, 0);
+    }
     let mx = w.move.x, mz = w.move.y; // joystick: x right, y forward
     if (w.keys.has('KeyW') || w.keys.has('ArrowUp')) mz += 1;
     if (w.keys.has('KeyS') || w.keys.has('ArrowDown')) mz -= 1;
@@ -299,13 +418,18 @@ export class CameraRig extends EventTarget {
     const want = fwd.multiplyScalar(mz * speed).addScaledVector(right, mx * speed);
     w.vel.lerp(want, 1 - Math.exp(-8 * dt));
     w.pos.addScaledVector(w.vel, dt);
-    collide(w.pos);
+    collide?.(w.pos);
+    return this.placeWalkCamera(dt, w.vel.length());
+  }
+
+  placeWalkCamera(dt, speed) {
+    const w = this.walk;
     // step up onto the deck smoothly
     const ground = this.groundAt(w.pos.x, w.pos.z);
-    w.ground = damp(w.ground ?? ground, ground, 10, dt);
+    w.ground = dt > 0 ? damp(w.ground, ground, 10, dt) : ground;
     // a barely-there head bob while walking
-    w.phase = (w.phase || 0) + dt * w.vel.length() * 5.2;
-    const bob = Math.sin(w.phase) * 0.012 * Math.min(1, w.vel.length());
+    w.phase = (w.phase || 0) + dt * speed * 5.2;
+    const bob = Math.sin(w.phase) * 0.012 * Math.min(1, speed);
     this.camera.position.set(w.pos.x, w.eye + w.ground + bob, w.pos.z);
     const look = this._v.set(-Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), -Math.cos(w.yaw) * Math.cos(w.pitch));
     this.camera.lookAt(look.add(this.camera.position));

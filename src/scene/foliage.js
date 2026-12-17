@@ -8,7 +8,30 @@ export const foliageUniforms = {
   uWind: { value: 1 },
   // leaves dissolve between these view distances (m) so a crown never blocks the view; set per mode in main.js
   uNearFade: { value: new THREE.Vector2(1.2, 3.0) },
+  // the look being approached or inspected, in view space (w: 0..1 strength): leaves between the
+  // eye and the figure dissolve too, so a hanging branch never hides the outfit
+  uFocus: { value: new THREE.Vector4(0, 0, -3, 0) },
 };
+
+/** Dissolve near the lens and in the line of sight to the focused look (stable stipple, no sorting). */
+const SIGHT_GLSL = /* glsl */ `
+        {
+          // near-camera dissolve: a stable stipple (interleaved gradient noise) thins the leaves out smoothly
+          float nf = smoothstep(uNearFade.x, uNearFade.y, length(vViewPosition));
+          if (uFocus.w > 0.0) {
+            // a cone from the eye to the figure, wide as the shoulders and tall as the figure at its end
+            vec3 P = -vViewPosition;
+            float t = dot(P, uFocus.xyz) / dot(uFocus.xyz, uFocus.xyz);
+            vec3 off = P - clamp(t, 0.0, 1.0) * uFocus.xyz;
+            float tc = clamp(t, 0.0, 1.0);
+            vec2 e = vec2(length(vec2(off.x, off.z)) / (0.04 + 0.55 * tc), abs(off.y) / (0.06 + 1.2 * tc));
+            float inside = (1.0 - smoothstep(0.9, 1.02, length(e))) * (1.0 - smoothstep(0.82, 0.96, t));
+            nf = min(nf, 1.0 - inside * uFocus.w);
+          }
+          float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (ign >= nf) discard;
+        }
+`;
 
 const WIND_GLSL = /* glsl */ `
 uniform float uTime;
@@ -35,6 +58,7 @@ export function addFoliageShading(material, { flexAttr = false, heightRef = 1, t
     shader.uniforms.uWind = foliageUniforms.uWind;
     shader.uniforms.uSunView = foliageUniforms.uSunView;
     shader.uniforms.uNearFade = foliageUniforms.uNearFade;
+    shader.uniforms.uFocus = foliageUniforms.uFocus;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${WIND_GLSL}\n${flexAttr ? 'attribute float aFlex;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -51,14 +75,9 @@ export function addFoliageShading(material, { flexAttr = false, heightRef = 1, t
           transformed += transpose(mat3(m4)) * off;
         }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSunView;\nuniform vec2 uNearFade;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunView;\nuniform vec2 uNearFade;\nuniform vec4 uFocus;')
       .replace('#include <alphatest_fragment>', `
-        {
-          // near-camera dissolve: a stable stipple (interleaved gradient noise) thins the leaves out smoothly
-          float nf = smoothstep(uNearFade.x, uNearFade.y, length(vViewPosition));
-          float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-          if (ign >= nf) discard;
-        }
+        ${SIGHT_GLSL}
         #ifdef USE_MAP
         {
           vec2 tuv = vMapUv * vec2(textureSize(map, 0));
@@ -78,6 +97,23 @@ export function addFoliageShading(material, { flexAttr = false, heightRef = 1, t
   };
   const key = material.customProgramCacheKey?.() ?? '';
   material.customProgramCacheKey = () => `fol${flexAttr}${heightRef}${translucency}${amp}${key}`;
+  return material;
+}
+
+/** The same dissolve for the trees' wood: bare twigs must not stay hanging in front of a look. */
+export function addSightFade(material) {
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, r) => {
+    prev?.(shader, r);
+    shader.uniforms.uNearFade = foliageUniforms.uNearFade;
+    shader.uniforms.uFocus = foliageUniforms.uFocus;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec2 uNearFade;\nuniform vec4 uFocus;')
+      .replace('#include <alphatest_fragment>', `${SIGHT_GLSL.replace('uNearFade.x, uNearFade.y', 'uNearFade.x * 0.5, uNearFade.y * 0.5')}\n#include <alphatest_fragment>`);
+  };
+  // (wood only fades much closer than leaves: a trunk melting a metre away would look wrong)
+  const key = material.customProgramCacheKey?.() ?? '';
+  material.customProgramCacheKey = () => `sight${key}`;
   return material;
 }
 

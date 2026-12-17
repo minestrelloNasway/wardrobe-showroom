@@ -59,6 +59,9 @@ export class CameraMotionBlurEffect extends Effect {
   }
 
   /** Call once per frame before rendering. Returns screen-space motion magnitude so the caller can skip the pass. */
+  /** Forget the previous frame (after a cut): no smear across the jump. */
+  reset() { this.hasPrev = false; }
+
   track(camera, dt) {
     camera.updateMatrixWorld();
     this.cur.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);

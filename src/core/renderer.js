@@ -1,21 +1,13 @@
 import * as THREE from 'three';
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode,
-  SMAAEffect, SMAAPreset, DepthOfFieldEffect, VignetteEffect,
+  SMAAEffect, SMAAPreset, VignetteEffect,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { CameraMotionBlurEffect } from './motionBlur.js';
+import { BackgroundBlurEffect } from './bgBlur.js';
 
 export const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-
-/**
- * Quality presets. "normal" targets a steady 60 fps on an iPhone 13 Pro Max; "ultra" adds
- * full-res AO, depth of field, SMAA and higher shadow/reflection resolution.
- */
-export const PRESETS = {
-  normal: { label: 'Обычное', maxDpr: 2, minDpr: 1.0, adaptive: true, aoHalf: true, aoSamples: 8, aoDenoise: 4, dof: false, smaa: false, shadow: 2048, shadowSpacing: 1.3, reflScale: 0.35 },
-  ultra: { label: 'Ultra', maxDpr: 2, minDpr: 2, adaptive: false, aoHalf: false, aoSamples: 16, aoDenoise: 8, dof: true, smaa: true, shadow: 4096, shadowSpacing: 2.2, reflScale: 0.6 },
-};
 
 export function createRenderer(container) {
   const renderer = new THREE.WebGLRenderer({
@@ -58,7 +50,13 @@ export class PostFX {
     this.motionPass = new EffectPass(camera, this.motionBlur);
     composer.addPass(this.motionPass);
 
-    this.dof = new DepthOfFieldEffect(camera, { focusDistance: 8, focusRange: 6, bokehScale: 2.2, resolutionScale: 0.5 });
+    // «Осмотреть»: the hall behind the figure goes softly out of focus (faded in and out, see setBlur)
+    this.dof = new BackgroundBlurEffect(camera);
+    this.dofPass = new EffectPass(camera, this.dof);
+    this.dofPass.enabled = false;
+    composer.addPass(this.dofPass);
+    this.blur = 0;
+    this.blurTarget = 0;
     this.bloom = new BloomEffect({ intensity: 0.55, luminanceThreshold: 1.05, luminanceSmoothing: 0.35, mipmapBlur: true, radius: 0.7, levels: 6 });
     this.tone = new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC });
     this.vignette = new VignetteEffect({ offset: 0.32, darkness: 0.32 });
@@ -69,34 +67,36 @@ export class PostFX {
     this.blurAmount = 0;
   }
 
-  setQuality(preset) {
-    this.preset = preset;
-    const c = this.ao.configuration;
-    c.halfRes = preset.aoHalf;
-    c.aoSamples = preset.aoSamples;
-    c.denoiseSamples = preset.aoDenoise;
-    c.denoiseRadius = preset.aoHalf ? 6 : 12;
-    if (this.finalPass) { this.composer.removePass(this.finalPass); this.finalPass.dispose?.(); }
-    if (this.dofPass) { this.composer.removePass(this.dofPass); this.dofPass = null; }
-    if (preset.dof) {
-      this.dofPass = new EffectPass(this.camera, this.dof);
-      this.composer.addPass(this.dofPass);
-    }
-    const effects = [this.bloom, this.tone, this.vignette];
-    if (preset.smaa) effects.push(this.smaa);
-    this.finalPass = new EffectPass(this.camera, ...effects);
+  /** One final pass, built once: bloom, ACES, vignette and SMAA (always on: no stair-steps on edges). */
+  buildFinal() {
+    if (this.finalPass) return;
+    this.finalPass = new EffectPass(this.camera, this.bloom, this.tone, this.vignette, this.smaa);
     this.composer.addPass(this.finalPass);
   }
+
+  setAO({ half, samples, denoise }) {
+    this.buildFinal();
+    const c = this.ao.configuration;
+    c.halfRes = half;
+    c.aoSamples = samples;
+    c.denoiseSamples = denoise;
+    c.denoiseRadius = half ? 6 : 12;
+  }
+
+  /** 0..1: how much the background is blurred (eased in render()). */
+  setBlur(v) { this.blurTarget = v; }
 
   setSize(w, h) { this.composer.setSize(w, h); }
 
   render(dt) {
     const motion = this.motionBlur.track(this.camera, dt);
     this.motionPass.enabled = motion > 1e-4;
-    if (this.dofPass) {
-      const d = this.camera.position.distanceTo(this.focusTarget);
-      this.dof.cocMaterial.focusDistance = d;
-      this.dof.cocMaterial.focusRange = Math.max(3.5, d * 0.55);
+    this.blur += (this.blurTarget - this.blur) * (1 - Math.exp(-4 * Math.max(dt, 0)));
+    if (Math.abs(this.blur - this.blurTarget) < 0.003) this.blur = this.blurTarget;
+    this.dofPass.enabled = this.blur > 0.01;
+    if (this.dofPass.enabled) {
+      this.dof.focus = this.camera.position.distanceTo(this.focusTarget);
+      this.dof.amount = this.blur;
     }
     this.composer.render(dt);
   }
