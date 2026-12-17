@@ -1,0 +1,110 @@
+:root {
+  --ink: #2b241d;
+  --ink-soft: rgba(43, 36, 29, 0.62);
+  --paper: rgba(250, 246, 240, 0.62);
+  --line: rgba(60, 48, 36, 0.14);
+  --accent: #a88d6a;
+  --serif: 'Cormorant Garamond', 'Times New Roman', serif;
+  --sans: 'Manrope Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #efe9e1; color: var(--ink);
+  font-family: var(--sans); -webkit-font-smoothing: antialiased; overscroll-behavior: none;
+  -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#app { position: fixed; inset: 0; touch-action: none; }
+#app canvas { display: block; width: 100%; height: 100%; outline: none; }
+
+/* ---------- loader ---------- */
+.loader {
+  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
+  background: radial-gradient(120% 90% at 50% 40%, #f6f1ea 0%, #e9e1d6 70%, #dfd5c7 100%);
+  transition: opacity 0.9s ease, visibility 0.9s;
+}
+.loader.is-done { opacity: 0; visibility: hidden; }
+.loader__inner { width: min(320px, 72vw); text-align: center; }
+.loader__eyebrow { font-size: 11px; letter-spacing: 0.32em; text-transform: uppercase; color: var(--ink-soft); }
+.loader__title { font-family: var(--serif); font-weight: 500; font-size: 56px; line-height: 1; margin: 10px 0 28px; letter-spacing: 0.01em; }
+.loader__bar { height: 1px; background: var(--line); position: relative; overflow: hidden; }
+.loader__bar span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--ink); transition: width 0.35s ease; }
+.loader__pct { margin-top: 12px; font-size: 11px; letter-spacing: 0.2em; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+
+/* ---------- overlay UI ---------- */
+.ui { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+.ui > * { pointer-events: auto; }
+.ui[hidden] { display: none; }
+.ui.is-idle .brand, .ui.is-idle .quality { opacity: 0.0; transform: translateY(-4px); }
+.ui.is-idle .dock { opacity: 0.0; transform: translate(-50%, 6px); }
+
+.brand {
+  position: absolute; left: max(28px, env(safe-area-inset-left)); top: calc(24px + var(--safe-t));
+  pointer-events: none; transition: opacity 0.6s ease, transform 0.6s ease;
+  text-shadow: 0 1px 18px rgba(255, 250, 242, 0.55);
+}
+.brand__eyebrow { font-size: 10.5px; letter-spacing: 0.34em; text-transform: uppercase; color: var(--ink-soft); }
+.brand__title { margin: 4px 0 6px; font-family: var(--serif); font-weight: 600; font-size: clamp(40px, 5.4vw, 72px); line-height: 0.95; letter-spacing: 0.005em; }
+.brand__meta { display: flex; align-items: center; gap: 10px; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-soft); }
+.brand__meta i { width: 34px; height: 1px; background: currentColor; opacity: 0.6; }
+
+.quality {
+  position: absolute; right: max(20px, env(safe-area-inset-right)); top: calc(22px + var(--safe-t));
+  display: flex; padding: 3px; border-radius: 999px; background: var(--paper);
+  backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  border: 1px solid var(--line); transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.quality button, .dock button {
+  appearance: none; border: 0; background: transparent; color: var(--ink-soft); font: inherit; cursor: pointer;
+}
+.quality button { font-size: 11px; letter-spacing: 0.08em; padding: 7px 13px; border-radius: 999px; transition: background 0.3s, color 0.3s; }
+.quality button[aria-checked='true'] { background: var(--ink); color: #f7f2ea; }
+
+.dock {
+  position: absolute; left: 50%; bottom: calc(18px + var(--safe-b)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 6px; padding: 5px; border-radius: 999px;
+  background: var(--paper); border: 1px solid var(--line);
+  backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25);
+  max-width: calc(100vw - 24px); transition: opacity 0.6s ease, transform 0.6s ease;
+}
+.dock__views, .dock__modes { display: flex; align-items: center; gap: 2px; }
+.dock__modes { padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--line); }
+.dock button {
+  position: relative; height: 34px; min-width: 34px; padding: 0 12px; border-radius: 999px;
+  font-size: 12px; letter-spacing: 0.04em; white-space: nowrap; transition: background 0.3s, color 0.3s;
+}
+.dock button:hover { color: var(--ink); }
+.dock button.is-active { color: var(--ink); background: rgba(255, 255, 255, 0.75); box-shadow: 0 1px 0 rgba(255,255,255,0.8) inset, 0 2px 10px rgba(80, 60, 40, 0.08); }
+.dock button.num { padding: 0; width: 34px; font-variant-numeric: tabular-nums; }
+.dock .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+
+.hint {
+  position: absolute; left: 50%; bottom: calc(72px + var(--safe-b)); transform: translateX(-50%);
+  font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft);
+  opacity: 0; transition: opacity 0.5s ease; pointer-events: none; white-space: nowrap;
+  text-shadow: 0 1px 12px rgba(255, 250, 242, 0.7);
+}
+.hint.is-on { opacity: 1; }
+
+/* ---------- joystick (walk mode on touch) ---------- */
+.joy { position: absolute; left: calc(26px + env(safe-area-inset-left)); bottom: calc(86px + var(--safe-b)); width: 124px; height: 124px; touch-action: none; }
+.joy[hidden] { display: none; }
+.joy__base { position: absolute; inset: 0; border-radius: 50%; background: rgba(250, 246, 240, 0.34); border: 1px solid rgba(255, 255, 255, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.joy__knob { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 4px 14px rgba(60, 45, 30, 0.18); }
+
+@media (max-width: 640px) {
+  .brand { left: 20px; top: calc(16px + var(--safe-t)); }
+  .brand__title { font-size: 40px; }
+  .brand__eyebrow { font-size: 9.5px; }
+  .brand__meta { font-size: 9.5px; }
+  .quality { right: 14px; top: calc(16px + var(--safe-t)); }
+  .quality button { padding: 6px 10px; font-size: 10.5px; }
+  .dock { flex-direction: column; gap: 4px; border-radius: 22px; padding: 5px; }
+  .dock__modes { border-left: 0; padding-left: 0; margin-left: 0; border-top: 1px solid var(--line); padding-top: 4px; }
+  .dock button { height: 32px; font-size: 11.5px; padding: 0 10px; }
+  .dock button.num { width: 30px; }
+  .hint { bottom: calc(112px + var(--safe-b)); }
+  .joy { bottom: calc(120px + var(--safe-b)); }
+}

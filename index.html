@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#efe9e1" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Гардероб — 3D шоурум</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='none' stroke='%23a88d6a' stroke-width='4'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <div id="loader" class="loader">
+      <div class="loader__inner">
+        <div class="loader__eyebrow">Личная коллекция</div>
+        <div class="loader__title">Гардероб</div>
+        <div class="loader__bar"><span id="loader-bar"></span></div>
+        <div class="loader__pct" id="loader-pct">0%</div>
+      </div>
+    </div>
+
+    <div id="ui" class="ui" hidden>
+      <header class="brand">
+        <div class="brand__eyebrow" id="brand-eyebrow">Личная коллекция</div>
+        <h1 class="brand__title" id="brand-title">Гардероб</h1>
+        <div class="brand__meta"><span id="brand-sub">Шоурум</span><i></i><span id="brand-count">5 образов</span></div>
+      </header>
+
+      <div class="quality" role="radiogroup" aria-label="Качество">
+        <button data-q="normal" role="radio">Обычное</button>
+        <button data-q="ultra" role="radio">Ultra</button>
+      </div>
+
+      <div class="hint" id="hint"></div>
+
+      <nav class="dock" id="dock">
+        <div class="dock__views" id="views"></div>
+        <div class="dock__modes" id="modes">
+          <button data-mode="cinematic" title="Cinematic: камера сама облетает">Cinematic</button>
+          <button data-mode="walk" title="Прогулка от первого лица">Прогулка</button>
+        </div>
+      </nav>
+
+      <div class="joy" id="joy" hidden><div class="joy__base"><div class="joy__knob"></div></div></div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

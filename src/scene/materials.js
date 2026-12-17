@@ -1,0 +1,199 @@
+import * as THREE from 'three';
+import { pbrSet } from '../core/assets.js';
+
+/**
+ * Shared PBR materials. Colour maps are Poly Haven CC0 scans (see scripts/fetch-polyhaven.sh);
+ * ARM textures pack AO (R), roughness (G), metalness (B).
+ */
+
+// Shared uniforms (time for wind / glass glints)
+export const globalUniforms = {
+  uTime: { value: 0 },
+};
+
+const NOISE_GLSL = /* glsl */ `
+float hash12(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
+  return mix(mix(hash12(i), hash12(i+vec2(1,0)), u.x), mix(hash12(i+vec2(0,1)), hash12(i+vec2(1,1)), u.x), u.y); }
+float fbm2(vec2 p){ return vnoise(p)*0.65 + vnoise(p*2.13+7.1)*0.35; }
+`;
+
+/**
+ * Breaks up visible texture tiling on large surfaces with a low-frequency world-space tint.
+ */
+export function addMacroVariation(material, { scale = 0.12, amount = 0.1, desat = 0.0 } = {}) {
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, r) => {
+    prev?.(shader, r);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMacroPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvMacroPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 vMacroPos;\n${NOISE_GLSL}`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { float n = fbm2(vMacroPos.xz * ${scale.toFixed(4)} + vMacroPos.y * 0.07);
+          diffuseColor.rgb *= 1.0 + (n - 0.5) * ${(amount * 2).toFixed(4)};
+          float l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(l), ${desat.toFixed(3)}); }`);
+  };
+  material.customProgramCacheKey = () => `macro${scale}${amount}${desat}`;
+  return material;
+}
+
+function standardFromSet(set, params = {}) {
+  const m = new THREE.MeshStandardMaterial({
+    map: set.map,
+    normalMap: set.normalMap,
+    roughnessMap: set.arm,
+    aoMap: set.arm,
+    aoMapIntensity: 0.6,
+    metalness: 0,
+    ...params,
+  });
+  return m;
+}
+
+export function createMaterials() {
+  const travertine = pbrSet('travertine');
+  const limestone = pbrSet('limestone');
+  const plaster = pbrSet('plaster');
+  const oak = pbrSet('oak');
+  const bark = pbrSet('bark');
+  const mulch = pbrSet('mulch');
+
+  const M = {};
+
+  // Honed travertine floor: soft sheen, macro variation to hide tiling.
+  M.floor = addMacroVariation(standardFromSet(travertine, {
+    roughness: 0.6, normalScale: new THREE.Vector2(0.5, 0.5), color: new THREE.Color(1.06, 1.05, 1.03), envMapIntensity: 1.0,
+  }), { scale: 0.09, amount: 0.07, desat: 0.38 });
+
+  // Same stone for cladding blocks (walls, planter rims, benches)
+  M.stone = addMacroVariation(standardFromSet(travertine, {
+    roughness: 0.85, normalScale: new THREE.Vector2(0.8, 0.8), color: new THREE.Color(1.08, 1.07, 1.05),
+  }), { scale: 0.2, amount: 0.06, desat: 0.35 });
+
+  // smooth honed limestone, no joints: turned/cast pieces (planters, podium drums)
+  M.stoneSmooth = addMacroVariation(new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0.8, 0.745, 0.67), roughness: 0.7, normalMap: plaster.normalMap, normalScale: new THREE.Vector2(0.35, 0.35),
+  }), { scale: 2.4, amount: 0.07, desat: 0.15 });
+
+  M.limestone = standardFromSet(limestone, { roughness: 0.95, color: new THREE.Color(1.03, 1.01, 0.98) });
+
+  M.plaster = addMacroVariation(new THREE.MeshStandardMaterial({
+    color: new THREE.Color(0.93, 0.9, 0.86), roughness: 0.92, normalMap: plaster.normalMap, normalScale: new THREE.Vector2(0.25, 0.25),
+  }), { scale: 0.35, amount: 0.035 });
+
+  M.oak = addMacroVariation(standardFromSet(oak, { roughness: 0.7, color: new THREE.Color(0.97, 0.89, 0.8), normalScale: new THREE.Vector2(0.6, 0.6) }), { scale: 0.5, amount: 0.03, desat: 0.3 });
+  M.oakDeck = addMacroVariation(standardFromSet(oak, {
+    roughness: 0.68, color: new THREE.Color(0.98, 0.9, 0.82), normalScale: new THREE.Vector2(0.7, 0.7),
+  }), { scale: 0.35, amount: 0.05, desat: 0.35 });
+  M.oakDeck.aoMap = null; // veneer pores read as dots at deck scale
+
+  M.bark = standardFromSet(bark, { roughness: 0.95, color: new THREE.Color(0.92, 0.9, 0.86) });
+  M.mulch = standardFromSet(mulch, { roughness: 1, color: new THREE.Color(0.72, 0.64, 0.56), aoMapIntensity: 0.9 });
+
+  // Champagne bronze, matte-satin
+  M.bronze = new THREE.MeshStandardMaterial({ color: 0xb59a77, metalness: 1, roughness: 0.38 });
+  M.darkBronze = new THREE.MeshStandardMaterial({ color: 0x5e5246, metalness: 1, roughness: 0.42 });
+  // Powder-coated warm white steel (dome ribs, mullions)
+  M.steel = new THREE.MeshStandardMaterial({ color: 0xf1eee9, metalness: 0.1, roughness: 0.45 });
+  M.shadowGap = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 });
+
+  // Neon / LED light lines: unlit warm white, picked up by bloom.
+  M.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.66, 0.36).multiplyScalar(3.4), fog: false, side: THREE.DoubleSide });
+  M.neonSoft = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.7, 0.42).multiplyScalar(2.2), side: THREE.DoubleSide });
+  M.downlight = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.9, 0.78).multiplyScalar(6.0) });
+  // Far end of the passages: soft bright daylight of the rest of the mall
+  M.daylight = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.97, 0.92).multiplyScalar(2.2) });
+
+  M.glass = createGlassMaterial();
+  M.balustradeGlass = createGlassMaterial({ base: 0.07, tint: 0xdfe9e6 });
+  M.reeded = createReededGlassMaterial();
+  return M;
+}
+
+/**
+ * Thin architectural glass: outputs the environment reflection with alpha = Fresnel,
+ * so what shows through (sky, room) is blended physically. Adds a slow, faint glint sweep.
+ */
+export function createGlassMaterial({ base = 0.045, tint = 0xe8f0f2, glint = 1 } = {}) {
+  const m = new THREE.MeshStandardMaterial({
+    color: tint, metalness: 1, roughness: 0.04, transparent: true, depthWrite: false, side: THREE.DoubleSide, envMapIntensity: 1.0,
+  });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = globalUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGWorld;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vGWorld;')
+      .replace('#include <opaque_fragment>', `
+        float NdV = abs(dot(normalize(normal), normalize(vViewPosition)));
+        float F = ${base.toFixed(3)} + (1.0 - ${base.toFixed(3)}) * pow(1.0 - NdV, 5.0);
+        // slow diagonal glint band drifting across the panes
+        float band = sin(dot(vGWorld, vec3(0.21, 0.13, 0.17)) * 1.7 - uTime * 0.18);
+        float glint = smoothstep(0.985, 1.0, band) * ${(0.35 * glint).toFixed(3)};
+        outgoingLight += vec3(1.0, 0.97, 0.92) * glint;
+        diffuseColor.a = clamp(F + glint * 0.5, 0.0, 1.0);
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `glass${base}${glint}`;
+  return m;
+}
+
+/** Reeded (fluted) glass storefront glowing warmly from behind. Flutes are a procedural normal. */
+function createReededGlassMaterial() {
+  const m = new THREE.MeshStandardMaterial({
+    color: 0x6f675e, metalness: 0, roughness: 0.16, emissive: new THREE.Color(1.0, 0.74, 0.48), emissiveIntensity: 1.25,
+  });
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <color_fragment>', '// vertex colour drives emission only')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { float fl = vUv.x * 160.0; float s = cos(fract(fl) * 6.2831853);
+          vec3 t = normalize(cross(vec3(0.0,1.0,0.0), normal) + 1e-4);
+          normal = normalize(normal + t * s * 0.35); }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        { float fl = fract(vUv.x * 160.0); float rib = 0.7 + 0.3 * sin(fl * 3.14159);
+          // light falls off towards the floor and the frame, brightest under the (hidden) ceiling spots
+          float v = smoothstep(0.0, 0.5, vUv.y) * (0.55 + 0.45 * smoothstep(1.0, 0.55, vUv.y));
+          float pool = 0.35 + 0.65 * exp(-pow((vUv.x - 0.5) * 2.2, 2.0));
+          // soft silhouettes of garments and shelves seen through the flutes
+          float seed = vColor.g * 17.0;
+          float sil = 0.0;
+          for (int k = 0; k < 4; k++) {
+            float cx = fract(seed * 0.37 + float(k) * 0.29) * 0.8 + 0.1;
+            float w = 0.05 + 0.05 * fract(seed + float(k) * 0.61);
+            float top = 0.55 + 0.25 * fract(seed * 1.7 + float(k) * 0.43);
+            float xs = smoothstep(w, w * 0.25, abs(vUv.x - cx));
+            float ys = smoothstep(top, top - 0.08, vUv.y) * smoothstep(0.12, 0.22, vUv.y);
+            sil = max(sil, xs * ys);
+          }
+          float shelf = smoothstep(0.012, 0.0, abs(vUv.y - 0.78)) * 0.6;
+          float k = rib * v * pool * (1.0 - 0.55 * sil) * (1.0 - shelf) * vColor.r;
+          totalEmissiveRadiance *= k;
+          totalEmissiveRadiance = mix(totalEmissiveRadiance, totalEmissiveRadiance * vec3(1.0, 0.86, 0.7), 1.0 - v); }`);
+  };
+  m.vertexColors = true;
+  m.defines = { USE_UV: '' };
+  m.customProgramCacheKey = () => 'reeded';
+  return m;
+}
+
+/**
+ * Chains an onBeforeCompile patch onto a material, keeping earlier patches and building a
+ * program cache key from every patch applied (patched closures all stringify the same).
+ */
+export function patchShader(material, key, fn) {
+  const prev = material.onBeforeCompile;
+  const ud = material.userData;
+  if (!ud.shaderKeys) {
+    ud.shaderKeys = [];
+    ud.baseKeyFn = Object.prototype.hasOwnProperty.call(material, 'customProgramCacheKey') ? material.customProgramCacheKey : null;
+  }
+  ud.shaderKeys.push(key);
+  material.onBeforeCompile = (shader, renderer) => { prev?.call(material, shader, renderer); fn(shader, renderer); };
+  material.customProgramCacheKey = () => (ud.baseKeyFn ? ud.baseKeyFn.call(material) : '') + ud.shaderKeys.join('|');
+  return material;
+}

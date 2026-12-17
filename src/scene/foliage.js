@@ -1,0 +1,89 @@
+import * as THREE from 'three';
+import { loadTexture } from '../core/assets.js';
+import { globalUniforms } from './materials.js';
+
+/** Shared uniforms for foliage: sun direction in view space (for back-light translucency). */
+export const foliageUniforms = {
+  uSunView: { value: new THREE.Vector3(0, 1, 0) },
+  uWind: { value: 1 },
+};
+
+const WIND_GLSL = /* glsl */ `
+uniform float uTime;
+uniform float uWind;
+vec3 windOffset(vec3 wp, float flex) {
+  float t = uTime;
+  float gust = 0.55 + 0.45 * sin(t * 0.31 + wp.x * 0.09 + wp.z * 0.05);
+  float sway = sin(t * 1.15 + wp.x * 0.55 + wp.z * 0.37) + 0.45 * sin(t * 2.3 + wp.y * 1.4 + wp.x * 0.9);
+  float flutter = sin(t * 6.3 + dot(wp, vec3(7.1, 5.3, 6.7))) * 0.35;
+  vec3 dir = vec3(0.86, 0.0, 0.5);
+  return (dir * (sway * gust * 0.022 + flutter * 0.006) + vec3(0.0, flutter * 0.008, 0.0)) * flex * uWind;
+}
+`;
+
+/**
+ * Adds a gentle indoor sway (air-conditioning draught, not a storm) and leaf translucency.
+ * flex comes from the `aFlex` attribute when present, otherwise from local height / heightRef.
+ */
+export function addFoliageShading(material, { flexAttr = false, heightRef = 1, translucency = 0.55, amp = 1 } = {}) {
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, r) => {
+    prev?.(shader, r);
+    shader.uniforms.uTime = globalUniforms.uTime;
+    shader.uniforms.uWind = foliageUniforms.uWind;
+    shader.uniforms.uSunView = foliageUniforms.uSunView;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${WIND_GLSL}\n${flexAttr ? 'attribute float aFlex;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        {
+          float flex = ${flexAttr ? 'aFlex' : `clamp(position.y / ${heightRef.toFixed(3)}, 0.0, 1.0)`};
+          flex *= flex;
+          mat4 m4 = modelMatrix;
+#ifdef USE_INSTANCING
+          m4 = modelMatrix * instanceMatrix;
+#endif
+          vec4 wp0 = m4 * vec4(transformed, 1.0);
+          vec3 off = windOffset(wp0.xyz, flex * ${amp.toFixed(3)});
+          // world offset -> local (rotation only; scale error is negligible for centimetre offsets)
+          transformed += transpose(mat3(m4)) * off;
+        }`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunView;')
+      .replace('#include <alphatest_fragment>', `
+        #ifdef USE_MAP
+        {
+          vec2 tuv = vMapUv * vec2(textureSize(map, 0));
+          vec2 dx = dFdx(tuv), dy = dFdy(tuv);
+          float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy)));
+          diffuseColor.a *= 1.0 + max(lod, 0.0) * 0.32;
+        }
+        #endif
+        #include <alphatest_fragment>`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        {
+          vec3 V = normalize(vViewPosition);
+          float back = pow(clamp(dot(-V, uSunView), 0.0, 1.0), 3.0);
+          // soft subsurface fill keeps shaded leaves alive, back-light makes them glow when looking towards the dome
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 1.0, 0.75) * (0.08 + back * ${translucency.toFixed(3)});
+        }`);
+  };
+  const key = material.customProgramCacheKey?.() ?? '';
+  material.customProgramCacheKey = () => `fol${flexAttr}${heightRef}${translucency}${amp}${key}`;
+  return material;
+}
+
+export function createFoliageMaterials() {
+  const map = loadTexture('assets/tex/foliage_diff.webp', { srgb: true, wrap: THREE.ClampToEdgeWrapping });
+  const normalMap = loadTexture('assets/tex/foliage_nor.webp', { wrap: THREE.ClampToEdgeWrapping });
+  const leaves = new THREE.MeshStandardMaterial({
+    map, normalMap, normalScale: new THREE.Vector2(0.8, 0.8), alphaTest: 0.45, side: THREE.DoubleSide,
+    roughness: 0.55, metalness: 0, envMapIntensity: 0.8,
+  });
+  addFoliageShading(leaves, { flexAttr: true, translucency: 0.6 });
+  // boxwood: denser, glossier, barely moves
+  const boxwood = leaves.clone();
+  boxwood.roughness = 0.42;
+  addFoliageShading(boxwood, { flexAttr: true, translucency: 0.25, amp: 0.25 });
+  const boxwoodCore = new THREE.MeshStandardMaterial({ color: 0x1a2a12, roughness: 0.9 });
+  return { leaves, boxwood, boxwoodCore };
+}

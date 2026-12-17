@@ -1,0 +1,332 @@
+import * as THREE from 'three';
+import { Batch, box, planarUVxz, flatRing, cylinderShell } from './geo.js';
+import { generateOlive, generateTopiary, mulberry32 } from './trees.js';
+import { addFoliageShading } from './foliage.js';
+import { addMacroVariation } from './materials.js';
+import { loadGLTF, pbrSet } from '../core/assets.js';
+import { ATRIUM } from './atrium.js';
+import { DECK, PLANTER, BEDS, BED_H, BED_RIM, bedOutline, offsetPolygon, pointInPolygon, DEG } from './layout.js';
+
+/**
+ * The little park: an off-centre oak deck around a big olive in a stone planter (moss and low
+ * greenery at its foot), and a few planted beds of different shapes and sizes with oak seat rims,
+ * each with its own tree, boxwood, ferns and calatheas. Stone urns by the passages, bowls on plinths.
+ */
+export async function buildPark(M, F) {
+  const root = new THREE.Group();
+  root.name = 'park';
+  const solid = new Batch();
+  const obstacles = []; // circles {x, z, r} for walking
+
+  // ---------- floating deck (off-centre, so the room does not read as a ring) ----------
+  {
+    const { x: cx, z: cz, R, H } = DECK;
+    const plinthR = R - 0.16;
+    solid.add(M.shadowGap, cylinderShell(plinthR, 0, 0.11, 96, false).translate(cx, 0, cz));
+    const top = new THREE.CircleGeometry(plinthR, 96); top.rotateX(-Math.PI / 2); top.translate(cx, 0.11, cz);
+    solid.add(M.shadowGap, top);
+    // boards: random lengths, grain stretched along each board, random flip and tone so nothing repeats
+    const rng = mulberry32(7);
+    const bw = 0.145, gap = 0.008, inner = R - 0.13;
+    for (let z = -inner + bw / 2; z < inner; z += bw + gap) {
+      const half = Math.sqrt(Math.max(0, inner * inner - z * z));
+      if (half < 0.05) continue;
+      let x = -half;
+      while (x < half - 0.02) {
+        const len = Math.min(half - x, 1.4 + rng() * 2.0);
+        const g = box(len - 0.004, 0.04, bw, 1.0);
+        const uv = g.attributes.uv; const ou = rng() * 8, ov = rng() * 8, flip = rng() < 0.5 ? -1 : 1;
+        for (let q = 0; q < uv.count; q++) { const u = uv.getX(q), v = uv.getY(q); uv.setXY(q, v * 0.85 * flip + ou, u * 0.32 + ov); }
+        g.translate(cx + x + len / 2, H - 0.02, cz + z);
+        const t = rng();
+        const tone = 0.86 + t * 0.22, warm = 1 + (rng() - 0.5) * 0.06;
+        const c = new Float32Array(g.attributes.position.count * 3);
+        for (let q = 0; q < c.length; q += 3) { c[q] = tone * warm; c[q + 1] = tone; c[q + 2] = tone / warm; }
+        g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+        solid.add(M.oakDeck, g);
+        x += len;
+      }
+    }
+    const nosing = flatRing(R - 0.14, R, H - 0.06, 160, 0.06);
+    nosing.translate(cx, 0, cz);
+    planarUVxz(nosing, 1.2);
+    solid.add(M.oak, nosing);
+  }
+  M.oakDeck.vertexColors = true;
+
+  // ---------- central planter: the big olive over moss and low greenery ----------
+  const planterR = PLANTER.R, planterH = PLANTER.H;
+  const mossY = DECK.H + planterH - 0.055;
+  {
+    const y0 = DECK.H;
+    solid.add(M.stoneSmooth, cylinderShell(planterR, y0, y0 + planterH, 96, false));
+    solid.add(M.stoneSmooth, flatRing(planterR - 0.1, planterR + 0.005, y0 + planterH, 96));
+    solid.add(M.bronze, flatRing(planterR + 0.002, planterR + 0.012, y0 + planterH - 0.05, 64, 0.012));
+    // inner wall above the moss, so the moss sits in the planter rather than on a lid
+    solid.add(M.stoneSmooth, cylinderShell(planterR - 0.1, mossY - 0.02, y0 + planterH, 96, true));
+    root.add(mossCushion(planterR - 0.1, mossY, 11));
+  }
+
+  // ---------- planted beds: soft outlines, stone rim with an oak seat ----------
+  const beds = [];
+  {
+    const toShape = (pts, S = THREE.Shape) => { const s = new S(); pts.forEach((p, i) => (i ? s.lineTo(p.x, -p.y) : s.moveTo(p.x, -p.y))); s.closePath(); return s; };
+    const CAP = 0.045;
+    for (const bed of BEDS) {
+      const outer = bedOutline(bed);
+      const innerPts = offsetPolygon(outer, -BED_RIM);
+      // stone rim
+      const rim = toShape(offsetPolygon(outer, -0.012));
+      rim.holes.push(toShape(offsetPolygon(innerPts, -0.02), THREE.Path));
+      const walls = new THREE.ExtrudeGeometry(rim, { depth: BED_H - CAP, bevelEnabled: false, curveSegments: 1 });
+      walls.rotateX(-Math.PI / 2);
+      scaleUV(walls, 1 / 1.6);
+      solid.add(M.stone, walls);
+      // oak seat over the rim, slightly proud of it
+      const cap = toShape(outer);
+      cap.holes.push(toShape(innerPts, THREE.Path));
+      const seat = new THREE.ExtrudeGeometry(cap, { depth: CAP - 0.008, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: 1 });
+      seat.rotateX(-Math.PI / 2); seat.translate(0, BED_H - CAP + 0.004, 0);
+      planarUVxz(seat, 1.3);
+      solid.add(M.oak, seat);
+      // soil, hidden under the planting
+      const soil = new THREE.ExtrudeGeometry(toShape(innerPts), { depth: BED_H - 0.07, bevelEnabled: false, curveSegments: 1 });
+      soil.rotateX(-Math.PI / 2);
+      scaleUV(soil, 1 / 1.4);
+      solid.add(M.mulch, soil);
+      beds.push({ ...bed, outline: outer, inner: offsetPolygon(innerPts, -0.06), top: BED_H - 0.07 });
+    }
+  }
+
+  // ---------- trees ----------
+  const trees = new THREE.Group();
+  trees.name = 'trees';
+  const addTree = (opts, x, y, z, rotY) => {
+    const t = generateOlive(opts);
+    const wood = new THREE.Mesh(t.wood, M.bark);
+    const leaves = new THREE.Mesh(t.leaves, F.leaves);
+    wood.castShadow = leaves.castShadow = true;
+    wood.receiveShadow = leaves.receiveShadow = true;
+    const g = new THREE.Group();
+    g.add(wood, leaves);
+    g.position.set(x, y, z);
+    g.rotation.y = rotY;
+    trees.add(g);
+    return g;
+  };
+  // standard-form olive: clean stems, crown lifted above the figures so the deck stays readable
+  addTree({ seed: 11, height: 5.5, trunkHeight: 2.05, stems: 3, spread: 1.2, leafDensity: 1.3, stemClear: 0.82 }, 0, mossY, 0, 0.4);
+  beds.forEach((b, i) => {
+    if (!b.tree) return;
+    // off the middle of the bed, towards one end
+    const off = (i % 2 ? 0.22 : -0.18) * b.len;
+    addTree(b.tree, b.x + Math.sin(b.rot) * off, b.top, b.z + Math.cos(b.rot) * off, i * 1.3);
+  });
+  root.add(trees);
+
+  // ---------- topiary ----------
+  const topiary = new THREE.Group();
+  const ball = (variants, x, y, z, k, rng) => {
+    const v = variants[k % variants.length];
+    const g = new THREE.Group();
+    const leaves = new THREE.Mesh(v.leaves, F.boxwood);
+    const core = new THREE.Mesh(v.core, F.boxwoodCore);
+    leaves.castShadow = true; leaves.receiveShadow = true; core.receiveShadow = true;
+    g.add(leaves, core);
+    g.position.set(x, y + v.radius * 0.85, z);
+    g.rotation.y = rng() * 6;
+    topiary.add(g);
+  };
+  {
+    const variants = [0.32, 0.42, 0.52].map((radius, k) => ({ ...generateTopiary({ seed: 5 + k, radius }), radius }));
+    const rng = mulberry32(99);
+    beds.forEach((b, i) => {
+      const n = b.tree ? 2 : 3;
+      for (let k = 0; k < n; k++) {
+        // along the long axis, away from the tree
+        const along = (k / Math.max(1, n - 1) - 0.5) * b.len * 0.62 * (b.tree ? -1 : 1) + (b.tree ? (i % 2 ? -0.25 : 0.25) * b.len : 0);
+        const across = (rng() - 0.5) * b.depth * 0.3;
+        const x = b.x + Math.sin(b.rot) * along + Math.cos(b.rot) * across;
+        const z = b.z + Math.cos(b.rot) * along - Math.sin(b.rot) * across;
+        if (!pointInPolygon(x, z, b.inner)) continue;
+        ball(variants, x, b.top, z, i + k, rng);
+      }
+    });
+    // three small balls at the olive's foot, in the moss
+    const small = [0.14, 0.17, 0.2].map((radius, k) => ({ ...generateTopiary({ seed: 41 + k, radius }), radius }));
+    [[1.9, 0.56], [3.6, 0.6], [5.2, 0.5]].forEach(([a, r], k) => ball(small, Math.sin(a) * r, mossY, Math.cos(a) * r, k, rng));
+  }
+  root.add(topiary);
+
+  // ---------- Poly Haven plants ----------
+  const [calathea, fern, urn, bowl] = await Promise.all([
+    loadGLTF('assets/models/calathea_orbifolia_01.glb'),
+    loadGLTF('assets/models/fern_02.glb'),
+    loadGLTF('assets/models/potted_plant_01.glb'),
+    loadGLTF('assets/models/potted_plant_02.glb'),
+  ]);
+  const calVariants = extractVariants(calathea.scene, 0.45);
+  const fernVariants = extractVariants(fern.scene, 0.45);
+
+  const ground = new THREE.Group();
+  {
+    const rng = mulberry32(31);
+    const placements = new Map();
+    const place = (variants, key, x, y, z, s) => {
+      const vi = Math.floor(rng() * variants.length);
+      const k = `${key}${vi}`;
+      if (!placements.has(k)) placements.set(k, { v: variants[vi], list: [] });
+      placements.get(k).list.push(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI * 2), new THREE.Vector3(s, s, s)));
+    };
+    // beds: jittered grid inside each outline so the soil is covered evenly
+    beds.forEach((b) => {
+      const step = 0.42;
+      const c = Math.cos(b.rot), s = Math.sin(b.rot);
+      for (let u = -b.len / 2; u <= b.len / 2; u += step) for (let v = -b.depth / 2; v <= b.depth / 2; v += step) {
+        const lu = u + (rng() - 0.5) * step * 0.8, lv = v + (rng() - 0.5) * step * 0.8;
+        const x = b.x + s * lu + c * lv, z = b.z + c * lu - s * lv;
+        if (!pointInPolygon(x, z, b.inner)) continue;
+        if (rng() < 0.6) place(calVariants, 'cal', x, b.top - 0.01, z, 1.2 + rng() * 0.6);
+        else place(fernVariants, 'fern', x, b.top - 0.01, z, 1.0 + rng() * 0.5);
+      }
+    });
+    // low ferns around the olive's stems, between the moss cushions
+    const fernH = fernVariants.reduce((m, v) => m + v.height, 0) / fernVariants.length;
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2 + 0.4 + (rng() - 0.5) * 0.4, r = 0.38 + rng() * 0.34;
+      if ([1.9, 3.6, 5.2].some((t) => Math.abs(Math.atan2(Math.sin(a - t), Math.cos(a - t))) < 0.35)) continue; // leave the boxwood balls clear
+      place(fernVariants, 'fern', Math.sin(a) * r, mossY - 0.01, Math.cos(a) * r, (0.22 + rng() * 0.1) / fernH);
+    }
+    for (const { v, list } of placements.values()) {
+      for (const part of v.parts) {
+        const im = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+        list.forEach((m, j) => im.setMatrixAt(j, m));
+        im.castShadow = true; im.receiveShadow = true;
+        im.computeBoundingSphere();
+        ground.add(im);
+      }
+    }
+  }
+  root.add(ground);
+
+  // ---------- stone urns by the passages, bowls on plinths along the wall (not in the shoe-wall sector) ----------
+  const urnGroup = recolourPot(urn.scene);
+  const bowlGroup = recolourPot(bowl.scene);
+  const R = ATRIUM.R_WALL;
+  const BAYS = ATRIUM.BAYS;
+  const placeOnFloor = (src, a, r, s, rot) => {
+    const g = src.clone(); g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); g.scale.setScalar(s); g.rotation.y = rot; root.add(g);
+    obstacles.push({ x: g.position.x, z: g.position.z, r: 0.42 });
+  };
+  for (const bay of [4, 12]) {
+    const a = (bay / BAYS) * Math.PI * 2;
+    placeOnFloor(urnGroup, a - 0.17, R - 1.05, 1.55, bay);
+    placeOnFloor(urnGroup, a + 0.17, R - 1.05, 1.55, bay + 1);
+  }
+  for (const bay of [2, 11, 14]) {
+    const a = (bay / BAYS) * Math.PI * 2, r = R - 0.95;
+    const plinth = box(0.9, 0.42, 0.9, 1.6);
+    const m = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * r, 0.21, Math.cos(a) * r);
+    solid.add(M.stone, plinth, m);
+    const g = bowlGroup.clone(); g.position.set(Math.sin(a) * r, 0.42, Math.cos(a) * r); g.scale.setScalar(1.25); g.rotation.y = bay; root.add(g);
+    obstacles.push({ x: g.position.x, z: g.position.z, r: 0.66 });
+  }
+
+  root.add(solid.build({ name: 'park-solid' }));
+  return { root, trees, beds, obstacles, planterTop: DECK.H + planterH };
+}
+
+/**
+ * Cushion moss filling the planter: a disc pushed up into soft mounds (higher in the middle,
+ * tucked down at the stone edge), with a procedural moss texture.
+ */
+function mossCushion(r, y, seed) {
+  const set = pbrSet('moss');
+  const mat = addMacroVariation(new THREE.MeshStandardMaterial({
+    name: 'moss', map: set.map, normalMap: set.normalMap, normalScale: new THREE.Vector2(1.2, 1.2),
+    aoMap: set.arm, aoMapIntensity: 0.8, roughness: 0.95, color: new THREE.Color(1, 1, 1), envMapIntensity: 0.5,
+  }), { scale: 2.5, amount: 0.12, desat: 0.05 });
+  // a disc with many rings so the mounds have something to bend
+  const geo = new THREE.RingGeometry(0.001, r, 96, 18);
+  geo.rotateX(-Math.PI / 2);
+  const rng = mulberry32(seed);
+  const bumps = Array.from({ length: 16 }, () => {
+    const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * r * 0.85;
+    return { x: Math.sin(a) * d, z: Math.cos(a) * d, s: 0.09 + rng() * 0.12, h: 0.012 + rng() * 0.028 };
+  });
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), d = Math.hypot(x, z);
+    let h = 0.02 * (1 - (d / r) ** 2); // gently domed
+    for (const b of bumps) h += b.h * Math.exp(-((x - b.x) ** 2 + (z - b.z) ** 2) / (2 * b.s * b.s));
+    h *= THREE.MathUtils.smoothstep(r - d, 0, 0.07); // tucked in at the wall
+    pos.setY(i, h);
+  }
+  geo.translate(0, y, 0);
+  geo.computeVertexNormals();
+  planarUVxz(geo, 0.5);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  mesh.name = 'moss';
+  return mesh;
+}
+
+// ---------- helpers ----------
+function scaleUV(g, s) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * s, uv.getY(i) * s); }
+
+/**
+ * Splits a multi-variant Poly Haven file into variants recentred at the origin (feet at y=0),
+ * and adds wind to their materials. groupKey groups nodes (e.g. bark_a + leaves_a).
+ */
+function extractVariants(scene, heightRef, groupKey = (name) => name) {
+  scene.updateMatrixWorld(true);
+  const groups = new Map();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const key = groupKey(o.name);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  const out = [];
+  for (const meshes of groups.values()) {
+    const bb = new THREE.Box3();
+    meshes.forEach((m) => bb.expandByObject(m));
+    const c = bb.getCenter(new THREE.Vector3());
+    const group = new THREE.Group();
+    const parts = [];
+    for (const m of meshes) {
+      const geo = m.geometry.clone().applyMatrix4(m.matrixWorld).translate(-c.x, -bb.min.y, -c.z);
+      const mat = m.material;
+      if (!mat.userData.wind) {
+        mat.userData.wind = true;
+        if (mat.alphaTest > 0 || /leaves|calathea|fern/.test(mat.name)) addFoliageShading(mat, { heightRef, translucency: 0.35 });
+        mat.envMapIntensity = 0.7;
+      }
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = mesh.receiveShadow = true;
+      group.add(mesh);
+      parts.push({ geometry: geo, material: mat });
+    }
+    out.push({ group, parts, height: bb.max.y - bb.min.y });
+  }
+  return out;
+}
+
+/** Terracotta -> pale limestone: desaturate and lighten the pot materials, keep the plants. */
+function recolourPot(scene) {
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    const m = o.material;
+    if (m.userData.done) return;
+    m.userData.done = true;
+    if (/pot/.test(m.name)) {
+      m.color.setRGB(1.5, 1.42, 1.32);
+      addMacroVariation(m, { scale: 2.0, amount: 0.03, desat: 0.92 });
+      m.roughness = 0.9;
+    } else {
+      addFoliageShading(m, { heightRef: 1.3, translucency: 0.35 });
+    }
+  });
+  return scene;
+}

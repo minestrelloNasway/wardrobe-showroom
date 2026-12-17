@@ -1,0 +1,11 @@
+{
+  "title": "Гардероб",
+  "subtitle": "Шоурум",
+  "slots": [
+    {"podium": 1, "name": "Образ 1", "style": "Олд мани", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"podium": 2, "name": "Образ 2", "style": "Смарт-кэжуал", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"podium": 3, "name": "Образ 3", "style": "Кэжуал", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"podium": 4, "name": "Образ 4", "style": "Стритвир", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"podium": 5, "name": "Образ 5", "style": "Строгое", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true}
+  ]
+}
