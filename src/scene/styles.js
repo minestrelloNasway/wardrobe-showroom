@@ -97,7 +97,7 @@ export function resolveStyle(value) {
 export const ACCENT_LEVEL = { value: 26 }; // radiant intensity of the accent cans (cd-like, before style factor)
 
 /** Accent light of a look for the shader arrays. */
-export function podiumLight(styleKey) {
+export function accentLight(styleKey) {
   const p = STYLES[styleKey]?.pod || NEUTRAL_POD;
   return {
     spot: kelvin(p.spotK, 0.45).multiplyScalar(ACCENT_LEVEL.value * p.spot),

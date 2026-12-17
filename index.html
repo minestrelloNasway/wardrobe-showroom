@@ -24,7 +24,7 @@
       <header class="brand">
         <div class="brand__eyebrow" id="brand-eyebrow">Личная коллекция</div>
         <h1 class="brand__title" id="brand-title">Гардероб</h1>
-        <div class="brand__meta"><span id="brand-sub">Шоурум</span><i></i><span id="brand-count">5 образов</span></div>
+        <div class="brand__meta"><span id="brand-sub">Шоурум</span><i></i><span id="brand-count"></span></div>
       </header>
 
       <div class="quality" role="radiogroup" aria-label="Качество">
@@ -37,10 +37,24 @@
       <nav class="dock" id="dock">
         <div class="dock__views" id="views"></div>
         <div class="dock__modes" id="modes">
+          <button data-mode="collection" title="Все образы: поставить любой на любое место">Коллекция</button>
           <button data-mode="cinematic" title="Cinematic: камера сама облетает">Cinematic</button>
           <button data-mode="walk" title="Прогулка от первого лица">Прогулка</button>
         </div>
       </nav>
+
+      <section class="sheet" id="collection" hidden aria-label="Коллекция">
+        <header class="sheet__head">
+          <div>
+            <div class="sheet__eyebrow">Коллекция</div>
+            <div class="sheet__title" id="col-count"></div>
+          </div>
+          <button class="sheet__close" aria-label="Закрыть">&times;</button>
+        </header>
+        <div class="sheet__places"><span>Место</span><div class="chips" id="col-places"></div></div>
+        <div class="sheet__grid" id="col-grid"></div>
+        <footer class="sheet__foot"><button id="col-reset">Сбросить расстановку</button></footer>
+      </section>
 
       <div class="joy" id="joy" hidden><div class="joy__base"><div class="joy__knob"></div></div></div>
     </div>

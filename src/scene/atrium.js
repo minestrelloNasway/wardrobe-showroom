@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Batch, box, planarUVxz, sweepRect, flatRing, cylinderShell, setColor, DEG } from './geo.js';
 import { globalUniforms, addMacroVariation } from './materials.js';
 import { HALL } from './layout.js';
+import { UPPER_LAYER } from './lighting.js';
 
 /**
  * A compact rotunda atrium: travertine floor, 16 wall bays (piers with vertical light lines,
@@ -27,6 +28,8 @@ export function buildAtrium(M) {
   root.name = 'atrium';
   const solid = new Batch();
   const lights = new Batch();
+  // everything above the walls (ceiling ring, drum, dome frame): it casts its own soft shadow, see lighting.js
+  const upper = new Batch();
 
   const wallMat = withWallWash(addMacroVariation(M.stone.clone(), { scale: 0.2, amount: 0.06, desat: 0.45 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
   const plasterWall = withWallWash(addMacroVariation(M.plaster.clone(), { scale: 0.35, amount: 0.035 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
@@ -135,40 +138,42 @@ export function buildAtrium(M) {
     const g = new THREE.RingGeometry(R_DRUM, R_WALL + 0.4, 128, 1);
     g.rotateX(Math.PI / 2); // facing down
     planarUVxz(g, 2.0);
-    solid.add(M.plaster, g, new THREE.Matrix4().makeTranslation(0, WALL_H, 0));
+    upper.add(M.plaster, g, new THREE.Matrix4().makeTranslation(0, WALL_H, 0));
     // slab thickness (for shadows from the sun through the dome)
     const slab = flatRing(R_DRUM, R_WALL + 0.4, WALL_H + 0.004, 128, 0.4);
-    solid.add(M.plaster, slab);
+    upper.add(M.plaster, slab);
     // concentric light line + bronze trim at the drum edge
     const lr = R_DRUM + 1.2;
     lights.add(M.neon, flatRing(lr - 0.025, lr + 0.025, WALL_H - 0.03, 192, 0.02));
-    solid.add(M.shadowGap, flatRingDown(lr - 0.065, lr + 0.065, WALL_H - 0.004));
+    upper.add(M.shadowGap, flatRingDown(lr - 0.065, lr + 0.065, WALL_H - 0.004));
     for (let i = 0; i < BAYS; i++) {
       const a = i / BAYS * Math.PI * 2;
       const r = R_WALL - 0.7;
       const dl = new THREE.CircleGeometry(0.07, 20); dl.rotateX(Math.PI / 2);
       lights.add(M.downlight, dl, new THREE.Matrix4().makeTranslation(Math.sin(a) * r, WALL_H - 0.003, Math.cos(a) * r));
       const rim = new THREE.RingGeometry(0.07, 0.1, 20); rim.rotateX(Math.PI / 2);
-      solid.add(M.darkBronze, rim, new THREE.Matrix4().makeTranslation(Math.sin(a) * r, WALL_H - 0.002, Math.cos(a) * r));
+      upper.add(M.darkBronze, rim, new THREE.Matrix4().makeTranslation(Math.sin(a) * r, WALL_H - 0.002, Math.cos(a) * r));
     }
   }
 
   // ---------- drum: plaster band, bronze trim, cove light washing the dome ----------
   const domeBase = WALL_H + DRUM_H;
   {
-    solid.add(M.plaster, cylinderShell(R_DRUM, WALL_H, domeBase, 128, true));
-    solid.add(M.plaster, flatRing(R_DRUM, R_DRUM + 0.5, domeBase - 0.001, 128)); // top ledge
-    solid.add(M.bronze, cylinderShell(R_DRUM - 0.012, WALL_H, WALL_H + 0.06, 128, true));
+    upper.add(M.plaster, cylinderShell(R_DRUM, WALL_H, domeBase, 128, true));
+    upper.add(M.plaster, flatRing(R_DRUM, R_DRUM + 0.5, domeBase - 0.001, 128)); // top ledge
+    upper.add(M.bronze, cylinderShell(R_DRUM - 0.012, WALL_H, WALL_H + 0.06, 128, true));
     lights.add(M.neon, cylinderShell(R_DRUM - 0.02, domeBase - 0.05, domeBase - 0.025, 128, true));
-    solid.add(M.plaster, cylinderShell(R_DRUM - 0.05, domeBase - 0.12, domeBase, 128, true)); // cove lip hides the source
+    upper.add(M.plaster, cylinderShell(R_DRUM - 0.05, domeBase - 0.12, domeBase, 128, true)); // cove lip hides the source
   }
 
   // ---------- glass dome ----------
-  const dome = buildDome(M, R_DRUM, domeBase, DOME_H, solid);
+  const dome = buildDome(M, R_DRUM, domeBase, DOME_H, upper);
 
   const solidGroup = solid.build({ name: 'atrium-solid' });
   const lightGroup = lights.build({ name: 'atrium-lights', castShadow: false, receiveShadow: false });
-  root.add(solidGroup, lightGroup, dome);
+  const upperGroup = upper.build({ name: 'atrium-upper' });
+  upperGroup.traverse((o) => o.layers.set(UPPER_LAYER)); // not in the sun's sharp shadow map, only in the soft one
+  root.add(solidGroup, lightGroup, upperGroup, dome);
   return { root, dome, domeBase, materials: { wallMat, floorMat } };
 }
 

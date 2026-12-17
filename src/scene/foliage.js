@@ -6,6 +6,8 @@ import { globalUniforms } from './materials.js';
 export const foliageUniforms = {
   uSunView: { value: new THREE.Vector3(0, 1, 0) },
   uWind: { value: 1 },
+  // leaves dissolve between these view distances (m) so a crown never blocks the view; set per mode in main.js
+  uNearFade: { value: new THREE.Vector2(1.2, 3.0) },
 };
 
 const WIND_GLSL = /* glsl */ `
@@ -32,6 +34,7 @@ export function addFoliageShading(material, { flexAttr = false, heightRef = 1, t
     shader.uniforms.uTime = globalUniforms.uTime;
     shader.uniforms.uWind = foliageUniforms.uWind;
     shader.uniforms.uSunView = foliageUniforms.uSunView;
+    shader.uniforms.uNearFade = foliageUniforms.uNearFade;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${WIND_GLSL}\n${flexAttr ? 'attribute float aFlex;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -48,8 +51,14 @@ export function addFoliageShading(material, { flexAttr = false, heightRef = 1, t
           transformed += transpose(mat3(m4)) * off;
         }`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSunView;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunView;\nuniform vec2 uNearFade;')
       .replace('#include <alphatest_fragment>', `
+        {
+          // near-camera dissolve: a stable stipple (interleaved gradient noise) thins the leaves out smoothly
+          float nf = smoothstep(uNearFade.x, uNearFade.y, length(vViewPosition));
+          float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+          if (ign >= nf) discard;
+        }
         #ifdef USE_MAP
         {
           vec2 tuv = vMapUv * vec2(textureSize(map, 0));

@@ -1,11 +1,27 @@
 {
   "title": "Гардероб",
   "subtitle": "Шоурум",
-  "slots": [
-    {"podium": 1, "name": "Образ 1", "style": "Олд мани", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
-    {"podium": 2, "name": "Образ 2", "style": "Смарт-кэжуал", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
-    {"podium": 3, "name": "Образ 3", "style": "Кэжуал", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
-    {"podium": 4, "name": "Образ 4", "style": "Стритвир", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
-    {"podium": 5, "name": "Образ 5", "style": "Строгое", "url": null, "format": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true}
+  "season": "summer",
+  "places": [
+    {"angle": 50, "distance": 10.8, "facing": 296, "look": "look-1"},
+    {"angle": 62, "distance": 7.8, "facing": 290, "look": "look-2"},
+    {"angle": 109, "distance": 9.3, "facing": 300, "look": "look-3"},
+    {"angle": 124, "distance": 6.0, "facing": 300, "look": "look-4"},
+    {"angle": 128, "distance": 9.2, "facing": 350, "look": "look-5"},
+    {"angle": 288, "distance": 9.6, "facing": 100, "look": "look-6"},
+    {"angle": 305, "distance": 7.5, "facing": 118, "look": "look-7"},
+    {"angle": 327, "distance": 9.2, "facing": 150, "look": "look-8"}
+  ],
+  "looks": [
+    {"id": "look-1", "name": "Образ 1", "style": "Олд мани", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-2", "name": "Образ 2", "style": "Смарт-кэжуал", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-3", "name": "Образ 3", "style": "Кэжуал", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-4", "name": "Образ 4", "style": "Стритвир", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-5", "name": "Образ 5", "style": "Строгое", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-6", "name": "Образ 6", "style": "Олд мани", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-7", "name": "Образ 7", "style": "Смарт-кэжуал", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-8", "name": "Образ 8", "style": "Кэжуал", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-9", "name": "Образ 9", "style": "Стритвир", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
+    {"id": "look-10", "name": "Образ 10", "style": "Строгое", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true}
   ]
 }

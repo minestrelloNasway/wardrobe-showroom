@@ -13,8 +13,8 @@ export const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
  * full-res AO, depth of field, SMAA and higher shadow/reflection resolution.
  */
 export const PRESETS = {
-  normal: { label: 'Обычное', maxDpr: 2, minDpr: 1.0, adaptive: true, aoHalf: true, aoSamples: 8, aoDenoise: 4, dof: false, smaa: false, shadow: 2048, reflScale: 0.35 },
-  ultra: { label: 'Ultra', maxDpr: 2, minDpr: 2, adaptive: false, aoHalf: false, aoSamples: 16, aoDenoise: 8, dof: true, smaa: true, shadow: 4096, reflScale: 0.6 },
+  normal: { label: 'Обычное', maxDpr: 2, minDpr: 1.0, adaptive: true, aoHalf: true, aoSamples: 8, aoDenoise: 4, dof: false, smaa: false, shadow: 2048, shadowSpacing: 1.3, reflScale: 0.35 },
+  ultra: { label: 'Ultra', maxDpr: 2, minDpr: 2, adaptive: false, aoHalf: false, aoSamples: 16, aoDenoise: 8, dof: true, smaa: true, shadow: 4096, shadowSpacing: 2.2, reflScale: 0.6 },
 };
 
 export function createRenderer(container) {

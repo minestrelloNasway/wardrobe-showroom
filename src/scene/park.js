@@ -5,7 +5,7 @@ import { addFoliageShading } from './foliage.js';
 import { addMacroVariation } from './materials.js';
 import { loadGLTF, pbrSet } from '../core/assets.js';
 import { ATRIUM } from './atrium.js';
-import { DECK, PLANTER, BEDS, BED_H, BED_RIM, bedOutline, offsetPolygon, pointInPolygon, DEG } from './layout.js';
+import { DECK, PLANTER, BEDS, BED_H, BED_RIM, bedOutline, deckOutline, offsetPolygon, pointInPolygon } from './layout.js';
 
 /**
  * The little park: an off-centre oak deck around a big olive in a stone planter (moss and low
@@ -18,37 +18,66 @@ export async function buildPark(M, F) {
   const solid = new Batch();
   const obstacles = []; // circles {x, z, r} for walking
 
-  // ---------- floating deck (off-centre, so the room does not read as a ring) ----------
+  // ---------- floating deck: elongated, turned and off-centre, so the room does not read as a ring ----------
   {
-    const { x: cx, z: cz, R, H } = DECK;
-    const plinthR = R - 0.16;
-    solid.add(M.shadowGap, cylinderShell(plinthR, 0, 0.11, 96, false).translate(cx, 0, cz));
-    const top = new THREE.CircleGeometry(plinthR, 96); top.rotateX(-Math.PI / 2); top.translate(cx, 0.11, cz);
-    solid.add(M.shadowGap, top);
-    // boards: random lengths, grain stretched along each board, random flip and tone so nothing repeats
+    const { H } = DECK;
+    const outline = deckOutline();
+    const toShape = (pts, S = THREE.Shape) => { const sh = new S(); pts.forEach((p, i) => (i ? sh.lineTo(p.x, -p.y) : sh.moveTo(p.x, -p.y))); sh.closePath(); return sh; };
+    // dark recessed plinth under the overhang
+    const plinth = new THREE.ExtrudeGeometry(toShape(offsetPolygon(outline, -0.16)), { depth: 0.11, bevelEnabled: false, curveSegments: 1 });
+    plinth.rotateX(-Math.PI / 2);
+    solid.add(M.shadowGap, plinth);
+    // boards in the deck's own frame (u along its length), clipped to the outline shrunk by the nosing
+    const c = Math.cos(DECK.rot), sn = Math.sin(DECK.rot);
+    const toLocal = (p) => { const dx = p.x - DECK.x, dz = p.y - DECK.z; return { u: sn * dx + c * dz, v: c * dx - sn * dz }; };
+    const inner = offsetPolygon(outline, -0.13).map(toLocal);
+    const edge = offsetPolygon(outline, -0.02).map(toLocal);
+    // where a row line crosses a (convex) outline: [u0, u1] or null
+    const span = (poly, v) => {
+      const xs = [];
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i], b2 = poly[(i + 1) % poly.length];
+        if ((a.v - v) * (b2.v - v) <= 0 && a.v !== b2.v) xs.push(a.u + ((v - a.v) / (b2.v - a.v)) * (b2.u - a.u));
+      }
+      return xs.length < 2 ? null : [Math.min(...xs), Math.max(...xs)];
+    };
+    const toWorld = new THREE.Matrix4().makeRotationY(DECK.rot + Math.PI / 2).setPosition(DECK.x, 0, DECK.z);
     const rng = mulberry32(7);
-    const bw = 0.145, gap = 0.008, inner = R - 0.13;
-    for (let z = -inner + bw / 2; z < inner; z += bw + gap) {
-      const half = Math.sqrt(Math.max(0, inner * inner - z * z));
-      if (half < 0.05) continue;
-      let x = -half;
-      while (x < half - 0.02) {
-        const len = Math.min(half - x, 1.4 + rng() * 2.0);
+    const bw = 0.145, gap = 0.008;
+    const vMin = Math.min(...inner.map((p) => p.v)), vMax = Math.max(...inner.map((p) => p.v));
+    for (let v = vMin + bw / 2; v < vMax; v += bw + gap) {
+      // board ends tuck under the nosing: reach the inset outline along both long edges of the board
+      // (so no wedge-shaped gaps on the curves), but never past the deck's own edge
+      const sa = span(inner, v - bw / 2), sb = span(inner, v + bw / 2), ea = span(edge, v - bw / 2), eb = span(edge, v + bw / 2);
+      if (!sa && !sb) continue;
+      const lo = [sa, sb].filter(Boolean), hi = [ea, eb].filter(Boolean);
+      if (!hi.length) continue;
+      const u0 = Math.max(Math.min(...lo.map((q) => q[0])), ...hi.map((q) => q[0]));
+      const u1 = Math.min(Math.max(...lo.map((q) => q[1])), ...hi.map((q) => q[1]));
+      if (u1 - u0 < 0.1) continue;
+      let u = u0;
+      while (u < u1 - 0.02) {
+        const len = Math.min(u1 - u, 1.4 + rng() * 2.0);
         const g = box(len - 0.004, 0.04, bw, 1.0);
         const uv = g.attributes.uv; const ou = rng() * 8, ov = rng() * 8, flip = rng() < 0.5 ? -1 : 1;
-        for (let q = 0; q < uv.count; q++) { const u = uv.getX(q), v = uv.getY(q); uv.setXY(q, v * 0.85 * flip + ou, u * 0.32 + ov); }
-        g.translate(cx + x + len / 2, H - 0.02, cz + z);
+        for (let q = 0; q < uv.count; q++) { const uu = uv.getX(q), vv = uv.getY(q); uv.setXY(q, vv * 0.85 * flip + ou, uu * 0.32 + ov); }
+        // local frame of the box: x along the board; the deck frame maps x -> its length
+        g.translate(u + len / 2, H - 0.024, -v); // top 4 mm under the nosing, which covers the ends
+        g.applyMatrix4(toWorld);
         const t = rng();
         const tone = 0.86 + t * 0.22, warm = 1 + (rng() - 0.5) * 0.06;
-        const c = new Float32Array(g.attributes.position.count * 3);
-        for (let q = 0; q < c.length; q += 3) { c[q] = tone * warm; c[q + 1] = tone; c[q + 2] = tone / warm; }
-        g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+        const col = new Float32Array(g.attributes.position.count * 3);
+        for (let q = 0; q < col.length; q += 3) { col[q] = tone * warm; col[q + 1] = tone; col[q + 2] = tone / warm; }
+        g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         solid.add(M.oakDeck, g);
-        x += len;
+        u += len;
       }
     }
-    const nosing = flatRing(R - 0.14, R, H - 0.06, 160, 0.06);
-    nosing.translate(cx, 0, cz);
+    // oak nosing around the edge
+    const ring = toShape(outline);
+    ring.holes.push(toShape(offsetPolygon(outline, -0.14), THREE.Path));
+    const nosing = new THREE.ExtrudeGeometry(ring, { depth: 0.054, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 1 });
+    nosing.rotateX(-Math.PI / 2); nosing.translate(0, H - 0.057, 0);
     planarUVxz(nosing, 1.2);
     solid.add(M.oak, nosing);
   }
