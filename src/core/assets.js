@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 /**
@@ -12,8 +11,8 @@ export const assetUrl = (p) => `${BASE}${p.replace(/^\//, '')}`;
 
 export const manager = new THREE.LoadingManager();
 const textureLoader = new THREE.TextureLoader(manager);
-const draco = new DRACOLoader(manager).setDecoderPath(assetUrl('draco/'));
-const gltfLoader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).setDRACOLoader(draco);
+// All models are meshopt-compressed (scripts/build-*.mjs); no Draco decoder is bundled.
+const gltfLoader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder);
 
 let maxAniso = 4;
 export function setMaxAnisotropy(v) { maxAniso = Math.min(v, 8); }
@@ -34,6 +33,12 @@ export function loadTexture(path, { srgb = false, repeat = [1, 1], wrap = THREE.
   if (aniso) t.anisotropy = maxAniso;
   texCache.set(key, t);
   return t;
+}
+
+/** Drop a texture from the cache and the GPU, so a later load fetches it afresh (4K maps leaving «Ultra»). */
+export function releaseTexture(t) {
+  for (const [k, v] of texCache) if (v === t) texCache.delete(k);
+  t.dispose();
 }
 
 /** A PBR texture set exported by scripts/build-textures.mjs: <name>_diff / _nor / _arm (AO, rough, metal). */

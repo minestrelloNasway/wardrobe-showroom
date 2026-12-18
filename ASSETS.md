@@ -31,8 +31,8 @@
 | `fern_02.glb` | [fern_02](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers | да |
 | `potted_plant_01.glb` | [potted_plant_01](https://polyhaven.com/a/potted_plant_01) | Rico Cilliers | да |
 | `potted_plant_02.glb` | [potted_plant_02](https://polyhaven.com/a/potted_plant_02) | Rico Cilliers | да |
-| `pachira_aquatica_01.glb` | [pachira_aquatica_01](https://polyhaven.com/a/pachira_aquatica_01) | Rob Tuytel, Rico Cilliers | нет: уберу в части C |
-| `shrub_02.glb` | [shrub_02](https://polyhaven.com/a/shrub_02) | Rico Cilliers | нет: уберу в части C |
+
+Две модели, которые не использовались (`pachira_aquatica_01`, `shrub_02`), удалены из репозитория в части C этапа 4. В истории git они остались; они тоже CC0.
 
 ## Сделано в этом проекте (процедурно, свои)
 

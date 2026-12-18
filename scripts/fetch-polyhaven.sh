@@ -29,7 +29,7 @@ get "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/farm_field_puresky_1k.
 get "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/farm_field_puresky_2k.hdr" "$OUT/hdri/sky_2k.hdr"
 
 # Plant models (glTF 1k)
-for id in shrub_02 fern_02 calathea_orbifolia_01 anthurium_botany_01 potted_plant_01 potted_plant_02 pachira_aquatica_01; do
+for id in fern_02 calathea_orbifolia_01 potted_plant_01 potted_plant_02; do
   dir="$OUT/models/$id"; mkdir -p "$dir"
   [ -s "$dir/files.json" ] || curl -fsSL -A "$UA" "https://api.polyhaven.com/files/$id" -o "$dir/files.json"
   python3 -I - "$dir/files.json" <<'PY' | while read -r url path; do get "$url" "$dir/$path"; done

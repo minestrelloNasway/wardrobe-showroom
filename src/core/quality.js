@@ -1,4 +1,4 @@
-import { loadTexture } from './assets.js';
+import { loadTexture, releaseTexture } from './assets.js';
 
 /**
  * Quality, automatic by default, with «Обычное» / «Ultra» as a manual priority on top.
@@ -188,7 +188,7 @@ export class QualityManager {
       }
       this.hiTex = { list };
     } else if (!on && this.hiTex) {
-      for (const { mat, slot, lo, hi } of this.hiTex.list) { mat[slot] = lo; hi.dispose(); }
+      for (const { mat, slot, lo, hi } of this.hiTex.list) { mat[slot] = lo; releaseTexture(hi); }
       this.hiTex = null;
     }
   }

@@ -14,12 +14,10 @@ fs.mkdirSync(OUT, { recursive: true });
 
 // id -> { ratio, error, tex }
 const plants = {
-  shrub_02: { ratio: 0.7, error: 0.0015, tex: 1024 },
   fern_02: { ratio: 1, error: 0, tex: 1024 },
   calathea_orbifolia_01: { ratio: 0.75, error: 0.001, tex: 1024 },
   potted_plant_01: { ratio: 0.35, error: 0.002, tex: 1024 },
   potted_plant_02: { ratio: 0.45, error: 0.002, tex: 1024 },
-  pachira_aquatica_01: { ratio: 0.6, error: 0.0015, tex: 1024 },
 };
 
 for (const [id, o] of Object.entries(plants)) {
