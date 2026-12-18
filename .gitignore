@@ -1,4 +1,14 @@
 node_modules/
 .cache/
 dist/
+
+# outfit scans are private: never commit them (host them elsewhere, see ASSETS.md)
+*.ply
+*.spz
+*.splat
+*.ksplat
 public/scans/test/
+
+# local secrets, just in case
+.env
+.env.*
