@@ -225,7 +225,11 @@ export class CameraRig extends EventTarget {
   }
 
   stopCinematic(notify = true) {
-    if (!this.cinematic) return;
+    // a cinematic still on its way (flying to the overview first) is called off too: otherwise
+    // it would start by itself after whatever the visitor chose instead
+    const pending = this.pendingCinematic;
+    this.pendingCinematic = false;
+    if (!this.cinematic) { if (pending && notify) this.dispatchEvent(new Event('cinematicend')); return; }
     this.cinematic = false;
     // keep the current pose as the new orbit goal so nothing jumps
     this.goal = { ...this.s };

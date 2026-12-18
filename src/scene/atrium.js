@@ -110,14 +110,14 @@ export function buildAtrium(M) {
     } else if (type === 'oak') {
       // vertical oak slats on a dark backing, washed by a floor-level light line
       const sw = openW - 0.4, sh = WALL_H - 0.6;
-      solid.add(M.shadowGap, L(box(sw, sh, 0.02), 0, sh / 2 + 0.1, 0.01));
+      solid.add(M.slatGap, L(box(sw, sh, 0.02), 0, sh / 2 + 0.1, 0.01));
       const n = Math.floor(sw / 0.09);
       for (let s = 0; s < n; s++) {
         const x = -sw / 2 + (s + 0.5) * (sw / n);
         const g = box(0.05, sh, 0.06, 1.2);
         // offset uvs so neighbouring slats don't repeat the same grain
         const uv = g.attributes.uv; for (let q = 0; q < uv.count; q++) uv.setX(q, uv.getX(q) + s * 0.37);
-        solid.add(M.oak, L(g, x, sh / 2 + 0.1, 0.05));
+        solid.add(M.oakSlat, L(g, x, sh / 2 + 0.1, 0.05));
       }
       lights.add(M.neonSoft, L(box(sw, 0.02, 0.02), 0, 0.1, 0.12));
     } else {

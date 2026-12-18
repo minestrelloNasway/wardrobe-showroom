@@ -99,6 +99,12 @@ export function createMaterials() {
   // Powder-coated warm white steel (dome ribs, mullions)
   M.steel = new THREE.MeshStandardMaterial({ color: 0xf1eee9, metalness: 0.1, roughness: 0.45 });
   M.shadowGap = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 });
+  // the oak slat wall: its own slats and backing, which ease towards their mixed tone where the
+  // 9 cm pitch shrinks to a few pixels (far away, or seen along the wall) instead of beating into moire
+  M.oakSlat = withSlatFade(addMacroVariation(standardFromSet(oak, { roughness: 0.7, color: new THREE.Color(0.97, 0.89, 0.8), normalScale: new THREE.Vector2(0.6, 0.6) }), { scale: 0.5, amount: 0.03, desat: 0.3 }),
+    { pitch: 0.09, toward: [0.0232, 0.0194, 0.016], share: 0.7 }); // towards the dark gap
+  M.slatGap = withSlatFade(new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 }),
+    { pitch: 0.09, toward: [0.348, 0.1877, 0.0776], share: 0.3 }); // towards the oak's mean colour
   M.deckReveal = new THREE.MeshStandardMaterial({ color: 0x5b5046, roughness: 0.95 });
 
   // Neon / LED light lines: unlit warm white, picked up by bloom.
@@ -151,12 +157,18 @@ function createReededGlassMaterial() {
   m.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', '// vertex colour drives emission only')
+      // The flutes are ~3 cm apart: from a few metres away one is narrower than a pixel and an
+      // unfiltered stripe pattern beats against the pixel grid (moire that crawls as the camera
+      // moves). fwidth tells how many flutes fall in one pixel; the ribs fade to their average
+      // before that happens, so near glass shows the flutes and far glass is calm.
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        { float fl = vUv.x * 160.0; float s = cos(fract(fl) * 6.2831853);
+        float fluteX = vUv.x * 110.0;
+        float fluteAmp = 1.0 - smoothstep(0.1, 0.4, fwidth(fluteX));
+        { float s = cos(fluteX * 6.2831853) * fluteAmp;
           vec3 t = normalize(cross(vec3(0.0,1.0,0.0), normal) + 1e-4);
           normal = normalize(normal + t * s * 0.35); }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        { float fl = fract(vUv.x * 160.0); float rib = 0.7 + 0.3 * sin(fl * 3.14159);
+        { float rib = 0.89 - 0.15 * cos(fluteX * 6.2831853) * fluteAmp;
           // light falls off towards the floor and the frame, brightest under the (hidden) ceiling spots
           float v = smoothstep(0.0, 0.5, vUv.y) * (0.55 + 0.45 * smoothstep(1.0, 0.55, vUv.y));
           float pool = 0.35 + 0.65 * exp(-pow((vUv.x - 0.5) * 2.2, 2.0));
@@ -180,6 +192,26 @@ function createReededGlassMaterial() {
   m.defines = { USE_UV: '' };
   m.customProgramCacheKey = () => 'reeded';
   return m;
+}
+
+/**
+ * Slats over a gap, faded by screen density: `fwidth` of the world position gives metres per pixel,
+ * so `perPx` is how many slat pitches one pixel spans. Up close nothing changes; from ~8 px per
+ * pitch down to ~2.5 the colour slides to mix(toward, own, share), the tone slats and gaps blend to.
+ */
+function withSlatFade(material, { pitch, toward, share }) {
+  const v = `vec3(${toward.map((c) => c.toFixed(4)).join(', ')})`;
+  return patchShader(material, `slat${pitch}${share}`, (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSlatPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSlatPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSlatPos;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { float perPx = length(fwidth(vSlatPos)) / ${pitch.toFixed(3)};
+          float k = smoothstep(0.12, 0.4, perPx);
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(${v}, diffuseColor.rgb, ${share.toFixed(2)}), k); }`);
+  });
 }
 
 /**

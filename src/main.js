@@ -250,10 +250,10 @@ function buildUI() {
 
   document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.mode === 'collection') {
-      if (rig.cinematic) rig.stopCinematic();
+      if (rig.cinematic || rig.pendingCinematic) rig.stopCinematic();
       app.collection.toggle(rig.mode === 'podium' || rig.view.startsWith('podium') ? rig.podium : undefined);
     } else if (b.dataset.mode === 'cinematic') {
-      if (rig.cinematic) rig.stopCinematic(); else rig.startCinematic();
+      if (rig.cinematic || rig.pendingCinematic) rig.stopCinematic(); else rig.startCinematic();
     } else if (b.dataset.mode === 'walk') {
       if (rig.view !== 'walk') rig.startWalk();
       else hint(isTouch ? 'Слева — идти · справа — смотреть' : 'WASD — идти · мышь — смотреть', 3200);
@@ -284,7 +284,7 @@ function buildUI() {
 
   new Input(renderer.domElement, {
     onInteract: () => {
-      if (rig.cinematic) rig.stopCinematic();
+      if (rig.cinematic || rig.pendingCinematic) rig.stopCinematic();
       setIdle(false);
     },
     onDrag: (dx, dy, type) => {
@@ -311,14 +311,14 @@ function buildUI() {
     },
     onKey: (e, down) => {
       if (down) {
-        if (rig.cinematic && e.code !== 'KeyC') rig.stopCinematic();
+        if ((rig.cinematic || rig.pendingCinematic) && e.code !== 'KeyC') rig.stopCinematic();
         const digit = /^Digit([1-9])$/.exec(e.code);
         if (e.code === 'Escape' && app.collection.isOpen) app.collection.close();
         else if (e.code === 'Escape' && rig.mode === 'podium') rig.back();
         else if ((e.code === 'KeyE' || e.code === 'Enter') && app.action) doAction();
         else if (digit && Number(digit[1]) <= app.places.length) approach(Number(digit[1]) - 1);
         else if (e.code === 'Digit0') rig.flyTo('overview');
-        else if (e.code === 'KeyC') { if (rig.cinematic) rig.stopCinematic(); else rig.startCinematic(); }
+        else if (e.code === 'KeyC') { if (rig.cinematic || rig.pendingCinematic) rig.stopCinematic(); else rig.startCinematic(); }
         rig.walk.keys.add(e.code);
       } else rig.walk.keys.delete(e.code);
     },
