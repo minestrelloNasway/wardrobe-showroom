@@ -40,6 +40,7 @@ html, body {
 .ui[hidden] { display: none; }
 .ui.is-idle .brand, .ui.is-idle .quality { opacity: 0.0; transform: translateY(-4px); }
 .ui.is-idle .dock { opacity: 0.0; transform: translate(-50%, 6px); }
+.ui.is-moving .brand { opacity: 0; transform: translateY(-4px); }
 
 .brand {
   position: absolute; left: max(28px, env(safe-area-inset-left)); top: calc(24px + var(--safe-t));
@@ -203,4 +204,48 @@ html, body {
   .dock button { height: 32px; font-size: 11.5px; padding: 0 8px; }
   .dock button.num { width: 27px; min-width: 27px; }
   .dock .sep { margin: 0 2px; }
+}
+
+/* a phone on its side (or any short window): a small title, one slim row of controls, the hall in between */
+@media (orientation: landscape) and (max-height: 500px) {
+  .brand { left: max(16px, env(safe-area-inset-left)); top: calc(10px + var(--safe-t)); }
+  .brand__eyebrow { display: none; }
+  .brand__title { font-size: 26px; margin: 0 0 4px; }
+  .brand__meta { font-size: 8.5px; letter-spacing: 0.2em; gap: 7px; }
+  .brand__meta i { width: 16px; }
+  .brand::before { left: -56px; top: -36px; right: -64px; bottom: -30px; }
+  .quality { right: max(12px, env(safe-area-inset-right)); top: calc(10px + var(--safe-t)); padding: 2px; }
+  .quality button { padding: 5px 10px; font-size: 10px; }
+
+  .dock { flex-direction: row; gap: 4px; width: auto; max-width: calc(100vw - 24px); border-radius: 999px; padding: 4px; bottom: calc(8px + var(--safe-b)); }
+  .dock__views { width: auto; flex: 0 1 auto; min-width: 0; }
+  .dock__modes { flex: none; border-top: 0; padding-top: 0; border-left: 1px solid var(--line); padding-left: 4px; margin-left: 0; }
+  .dock__views, .dock__modes { gap: 0; }
+  .dock button { height: 30px; font-size: 11px; padding: 0 9px; }
+  .dock button.num { width: 26px; min-width: 26px; }
+  .dock .sep { height: 14px; margin: 0 3px; }
+
+  /* «Осмотреть» / «Назад» under the right thumb, clear of the figure and its rug */
+  .action { left: auto; right: max(14px, env(safe-area-inset-right)); bottom: calc(50px + var(--safe-b)); transform: translate(0, 8px); height: 38px; padding: 0 16px; font-size: 12px; }
+  .ui > .action.is-on { transform: none; }
+  .hint { bottom: calc(96px + var(--safe-b)); font-size: 10px; }
+
+  .sheet { left: auto; right: max(12px, env(safe-area-inset-right)); top: calc(8px + var(--safe-t)); bottom: calc(8px + var(--safe-b)); width: min(440px, 60vw); max-height: none; border-radius: 20px; transform: translateX(14px); }
+  .sheet.is-open { transform: none; }
+  .sheet__head { padding: 10px 12px 4px 16px; }
+  .sheet__eyebrow { font-size: 9px; }
+  .sheet__title { font-size: 20px; margin-top: 2px; }
+  .sheet__close { width: 30px; height: 30px; }
+  .sheet__places { padding: 0 16px 6px; gap: 6px; font-size: 9px; }
+  .chips button { width: 26px; height: 26px; font-size: 11px; }
+  .sheet__grid { grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 12px 6px; }
+  .tile__img { aspect-ratio: 4 / 5; border-radius: 11px; }
+  .tile__name { font-size: 14px; margin: 5px 2px 1px; }
+  .tile__meta { font-size: 8.5px; letter-spacing: 0.1em; }
+  .sheet__foot { padding: 2px 16px 6px; }
+  .sheet__foot button { font-size: 10px; padding: 6px 0; }
+  /* the open sheet stands over the right of the hall: the dock steps aside meanwhile */
+  .ui:has(.sheet.is-open) .dock { opacity: 0; pointer-events: none; }
+
+  .loader__title { font-size: 40px; margin: 6px 0 18px; }
 }

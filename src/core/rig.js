@@ -61,18 +61,20 @@ export class CameraRig extends EventTarget {
     const c = this.podiumPosition(i);
     // a tall portrait frame loses its top to the title and its bottom to the dock: stand a step
     // further back and aim a little lower, so the whole figure and its rug sit between them
-    const portrait = this.camera.aspect < 0.8;
+    // a phone on its side is short: step back a little more so the shoes clear the dock
+    const portrait = this.camera.aspect < 0.8, short = this.camera.aspect > 1.9;
     return {
-      target: new THREE.Vector3(c.x, c.y + (portrait ? 0.93 : 1.02), c.z),
+      target: new THREE.Vector3(c.x, c.y + (portrait ? 0.93 : short ? 0.88 : 1.02), c.z),
       theta: this.podiumAngle(i),
       phi: 1.49,
-      radius: portrait ? 3.45 : 3.3 / fovK,
+      radius: portrait ? 3.45 : (short ? 3.75 : 3.3) / fovK,
       fov: this.baseFov,
     };
   }
 
   limitsFor(mode, view = this.view) {
-    if (mode === 'podium') return { rMin: 1.15, rMax: 4.2, phiMin: 1.2, phiMax: 1.62, maxH: 5.9 }; // close enough for the fabric and the shoes
+    // close enough for the fabric and the shoes; a narrower (landscape phone) lens may step back further
+    if (mode === 'podium') return { rMin: 1.15, rMax: Math.max(4.2, 4.0 * 42 / this.baseFov), phiMin: 1.2, phiMax: 1.62, maxH: 5.9 };
     // around the hall: under the ceiling ring, never through the olive's crown (the walls are kept by keepInside)
     return { rMin: 8.5, rMax: 14.0, phiMin: 0.95, phiMax: 1.48, maxH: 6.0 };
   }
@@ -142,6 +144,7 @@ export class CameraRig extends EventTarget {
       this.fov = this.goalFov = d.fov;
       this.mode = f.toMode;
       this.flight = null;
+      if (f.refit) this.refit();
       this.dispatchEvent(new CustomEvent('arrive', { detail: { name: f.name, mode: this.mode } }));
     }
   }
@@ -311,6 +314,27 @@ export class CameraRig extends EventTarget {
   }
 
   walkFov() { return this.baseFov + 6; }
+
+  /** The screen turned (portrait <-> landscape): new lens, and the current view recomposed for it. */
+  setBaseFov(f) {
+    if (f === this.baseFov) return;
+    this.baseFov = f;
+    if (this.mode === 'walk') this.fov = this.goalFov = this.walkFov();
+    else if (this.mode === 'orbit' || this.mode === 'podium') this.refit();
+    else if (this.flight) { // mid-flight: land on the new framing
+      this.flight.fov1 = this.flight.toMode === 'walk' ? this.walkFov() : f;
+      this.flight.refit = this.flight.toMode !== 'walk';
+    }
+  }
+
+  /** Ease the current view (overview, deck, «Осмотреть») into its framing for the new screen shape. */
+  refit() {
+    if (this.cinematic) { this.goalFov = this.baseFov; return; }
+    const d = this.viewState(this.view);
+    this.goalTarget.copy(d.target);
+    this.goal = { theta: d.theta, phi: d.phi, radius: d.radius };
+    this.goalFov = d.fov;
+  }
 
   /** The opening shot: from a free pose (high over the entrance) straight down into the visitor's eyes. */
   introToWalk(fromPos, lookAt, pose, { duration = 3.0 } = {}) {

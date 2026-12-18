@@ -39,7 +39,14 @@ const progress = new Progress((v) => {
 const renderer = createRenderer(container);
 setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
 const scene = new THREE.Scene();
-const baseFov = isMobile || container.clientWidth < container.clientHeight ? 52 : 40;
+// A tall (portrait) screen needs a wider vertical lens. A wide one (a phone on its side) keeps the
+// desktop's ~70° across instead of 40° up-and-down, which would stretch the deck at the edges.
+const fovFor = (w, h) => {
+  if (w < h) return 52;
+  const v = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(35)) * h / w));
+  return Math.round(THREE.MathUtils.clamp(v, 34, 40));
+};
+const baseFov = fovFor(container.clientWidth, container.clientHeight);
 const camera = new THREE.PerspectiveCamera(baseFov, container.clientWidth / container.clientHeight, 0.1, 120);
 camera.layers.enable(UPPER_LAYER); // the ceiling ring, drum and dome frame (kept out of the sun's sharp shadow map)
 const post = new PostFX(renderer, scene, camera);
@@ -123,6 +130,7 @@ function applyAssignment({ scans = true } = {}) {
   app.shadowDirty = true;
   document.querySelectorAll('#views button.num').forEach((b) => { b.title = placeLabel(Number(b.dataset.view.split('-')[1])); });
   app.collection?.render();
+  updateCount();
 }
 
 /** Put a look on a place; if it stood on another place, the two swap. */
@@ -198,12 +206,18 @@ function setupRig() {
   buildUI();
 }
 
+/** «8 в зале · 10 в коллекции»: what stands in the hall now, and everything there is. */
+function updateCount() {
+  const placed = app.assignment.filter(Boolean).length, total = app.config.looks.length;
+  $('brand-count').textContent = placed === total ? plural(total, 'образ', 'образа', 'образов') : `${placed} в зале · ${total} в коллекции`;
+}
+
 function buildUI() {
   const rig = app.rig;
   const cfg = app.config;
   $('brand-title').textContent = cfg.title;
   $('brand-sub').textContent = cfg.subtitle;
-  $('brand-count').textContent = plural(cfg.looks.length, 'образ', 'образа', 'образов');
+  updateCount();
 
   const views = $('views');
   const mk = (name, label, title, cls = '', onClick = () => rig.flyTo(name)) => {
@@ -558,6 +572,17 @@ function updateFocusFade(k) {
   u.w += ((i >= 0 ? 1 : 0) - u.w) * k;
 }
 
+/** Like the joystick, the title only stays while it is needed: it steps aside while the visitor
+ *  moves (on foot or in flight) and comes back once they have stood still for a moment. */
+let stillFor = 0, moving = false;
+function updateMoving(dt) {
+  const rig = app.rig;
+  const now = rig.mode === 'flight' || (rig.mode === 'walk' && (!!rig.walk.glide || rig.walk.vel.lengthSq() > 0.04));
+  stillFor = now ? 0 : stillFor + dt;
+  const on = now || (moving && stillFor < 1.2);
+  if (on !== moving) { moving = on; $('ui').classList.toggle('is-moving', on); }
+}
+
 function frame(time) {
   timer.update(time);
   const dt = app.fixedDt || Math.min(timer.getDelta(), 0.1);
@@ -595,6 +620,7 @@ function frame(time) {
     app.shadowDirty = false;
   }
   updateAction();
+  updateMoving(dt);
   post.render(dt);
   // the governor only judges frames where nothing is being rebuilt (not mid-flight, not before the first second)
   quality.update(dt, { measuring: !app.fixedDt && app.frame > 60 && rig.mode !== 'flight' });
@@ -606,6 +632,7 @@ function onResize() {
   const w = container.clientWidth, h = container.clientHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  app.rig?.setBaseFov(fovFor(w, h));
   renderer.setSize(w, h);
   post.setSize(w, h);
 }
