@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Готовит скан образа (gaussian splats, 3DGS PLY) для шоурума:
-//   1) разворачивает «вверх» по оси Y (--up),
+//   1) разворачивает «вверх» по оси Y (--up; по умолчанию auto: низ там, где пол и ступни),
 //   2) обрезает цилиндром вокруг тела (--radius, --height) и срезает пятно пола под ногами (--floor-cut),
 //   3) убирает полупрозрачные сплаты (--min-opacity),
 //   4) убирает одиночные «плавуны» и оторванные облачка (--voxel, --min-neighbours),
@@ -9,7 +9,7 @@
 //   7) пишет .ply и .spz и печатает число сплатов и мегабайты до и после.
 //
 //   node tools/prep-scan.mjs scan.ply [--out public/scans/coat] [--radius 0.55] [--height 2.05]
-//        [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up y|-y|z|-z] [--scale 1]
+//        [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up auto|y|-y|z|-z] [--scale 1]
 //        [--floor-cut 0.015]
 //
 // Метры. Если скан снят в других единицах, задайте --scale (например 0.01 для сантиметров).
@@ -19,7 +19,7 @@ import { readPly, writePly, writeSpz, select, sigmoid } from './lib/splat-io.mjs
 
 const args = process.argv.slice(2);
 if (!args.length || args.includes('-h') || args.includes('--help')) {
-  console.log('usage: node tools/prep-scan.mjs input.ply [--out path/name] [--radius 0.55] [--height 2.05] [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up y|-y|z|-z] [--scale 1] [--floor-cut 0.015]');
+  console.log('usage: node tools/prep-scan.mjs input.ply [--out path/name] [--radius 0.55] [--height 2.05] [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up auto|y|-y|z|-z] [--scale 1] [--floor-cut 0.015]');
   process.exit(args.length ? 0 : 1);
 }
 const input = args[0];
@@ -29,7 +29,7 @@ const H = Number(opt('height', 2.05));
 const MIN_OP = Number(opt('min-opacity', 0.1));
 const VOXEL = Number(opt('voxel', 0.04));
 const MIN_NB = Number(opt('min-neighbours', 6));
-const UP = opt('up', 'y');
+let UP = opt('up', 'auto');
 const SCALE = Number(opt('scale', 1));
 const FLOOR_CUT = Number(opt('floor-cut', 0.015));
 const out = opt('out', join(dirname(input), basename(input).replace(/\.ply$/i, '') + '-prep'));
@@ -51,8 +51,28 @@ if (SCALE !== 1) {
   const ls = Math.log(SCALE);
   for (const c of s.scale) for (let i = 0; i < s.count; i++) c[i] += ls;
 }
+// --up auto: of the two ends of the body along Y, the bottom is the one with more around it —
+// the floor patch the person stood on, or at least two feet apart against one head.
+if (UP === 'auto') {
+  const op = [];
+  for (let i = 0; i < s.count; i++) if (sigmoid(s.opacity[i]) >= 0.3) op.push(i);
+  const ox = pct(op.map((i) => s.x[i]), 0.5), oz = pct(op.map((i) => s.z[i]), 0.5);
+  const col = op.filter((i) => Math.hypot(s.x[i] - ox, s.z[i] - oz) < R * 1.5);
+  const ys = col.map((i) => s.y[i]);
+  const lo = pct(ys, 0.01), hi = pct(ys, 0.99), band = (hi - lo) * 0.06;
+  const weight = (a, b) => {
+    let w = 0;
+    for (const i of op) if (s.y[i] >= a && s.y[i] <= b) w += Math.min(Math.hypot(s.x[i] - ox, s.z[i] - oz), R * 3);
+    return w;
+  };
+  const wLo = weight(lo, lo + band), wHi = weight(hi - band, hi);
+  UP = wLo >= wHi ? 'y' : '-y';
+  const sure = Math.max(wLo, wHi) / Math.max(1e-9, Math.min(wLo, wHi));
+  console.log(`  верх: ${UP === 'y' ? '+Y' : '−Y (ось Y в файле смотрит вниз, переворачиваю)'}, определено по полу и ступням` +
+    (sure < 1.3 ? ' — неуверенно: если фигура выйдет вверх ногами, задайте --up y или --up -y' : ''));
+}
 const turn = { y: null, '-y': [0, 1, 0, 0], z: [Math.SQRT1_2, -Math.SQRT1_2, 0, 0], '-z': [Math.SQRT1_2, Math.SQRT1_2, 0, 0] }[UP];
-if (turn === undefined) { console.error(`--up: ожидается y, -y, z или -z, а не ${UP}`); process.exit(1); }
+if (turn === undefined) { console.error(`--up: ожидается auto, y, -y, z или -z, а не ${UP}`); process.exit(1); }
 if (turn) {
   const [rw, rx, ry, rz] = turn;
   for (let i = 0; i < s.count; i++) {
@@ -130,7 +150,7 @@ steps.push([`прозрачность < ${MIN_OP}`, n0 - s.count]);
     }
     sizes.push(size);
   }
-  const biggest = Math.max(0, ...sizes);
+  const biggest = sizes.reduce((m, v) => Math.max(m, v), 0);
   let lone = 0, pieces = 0;
   for (let i = 0; i < s.count; i++) {
     if (!keep3[i]) { lone++; continue; }
