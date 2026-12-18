@@ -91,6 +91,8 @@ const hud = new PerfHud({
     start: () => { if (app.rig && !app.rig.cinematic && !app.rig.pendingCinematic) app.rig.startCinematic(); },
     stop: () => app.rig?.stopCinematic(),
     isOn: () => !!(app.rig?.cinematic || app.rig?.pendingCinematic),
+    save: () => app.rig?.snapshot(),
+    restore: (at) => app.rig?.returnTo(at),
   },
 });
 app.hud = hud;

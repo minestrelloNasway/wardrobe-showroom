@@ -118,7 +118,8 @@ export class PerfHud {
    * @param {THREE.Scene} o.scene
    * @param {object[]} o.roots objects that own render targets (the post chain)
    * @param {() => object} o.state current mode, quality and scans, for the panel and the report
-   * @param {{ start: () => void, stop: () => void, isOn: () => boolean }} o.cinematic
+   * @param {{ start: () => void, stop: () => void, isOn: () => boolean, save?: () => any, restore?: (at: any) => void }} o.cinematic
+   *   save/restore: where the camera was before the Cinematic measurement, to fly back there after it
    */
   constructor({ renderer, scene, roots, state, cinematic }) {
     this.renderer = renderer;
@@ -231,7 +232,7 @@ export class PerfHud {
       this.bench.n++;
       // real time, not the frame's (clamped) step: a slow phone still measures 20 s
       const left = this.bench.length - (this.now - this.bench.t0) / 1000;
-      if (this.bench.kind === 'cinematic' && this.bench.started && !this.cinematic.isOn()) this.endBench('прерван касанием');
+      if (this.bench.kind === 'cinematic' && this.bench.started && !this.cinematic.isOn()) this.endBench('прерван касанием', { touched: true });
       else if (left <= 0) this.endBench();
       else this.k.status.textContent = `Идёт замер… ${Math.ceil(left)} с${this.bench.kind === 'cinematic' ? ' · не трогайте экран' : ' · ходите по залу'}`;
       if (this.bench && this.cinematic.isOn()) this.bench.started = true;
@@ -278,14 +279,16 @@ export class PerfHud {
     if (this.bench) return;
     this.result.hidden = true;
     this.bench = { kind, length: this.benchLength, t0: null, ms: [], calls: 0, tris: 0, n: 0, started: false, at: new Date(), before: this.state() };
-    if (kind === 'cinematic') this.cinematic.start();
+    if (kind === 'cinematic') { this.bench.home = this.cinematic.save?.(); this.cinematic.start(); }
     this.k.status.textContent = 'Идёт замер…';
   }
 
-  endBench(reason = '') {
+  endBench(reason = '', { touched = false } = {}) {
     const b = this.bench;
     this.bench = null;
     if (b.kind === 'cinematic' && this.cinematic.isOn()) this.cinematic.stop();
+    // back to where the measurement started; after a touch the visitor is steering already
+    if (b.kind === 'cinematic' && b.home && !touched) this.cinematic.restore?.(b.home);
     const s = stats(b.ms);
     const st = this.state();
     const mem = estimateMemory(this.renderer, this.scene, this.roots);

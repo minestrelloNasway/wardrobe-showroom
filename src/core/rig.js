@@ -80,8 +80,8 @@ export class CameraRig extends EventTarget {
   }
 
   // ------------------------------------------------------------ flights
-  flyTo(name, { duration } = {}) {
-    const dest = this.viewState(name);
+  flyTo(name, { duration, dest: given } = {}) {
+    const dest = given ?? this.viewState(name);
     const toMode = name.startsWith('podium') ? 'podium' : 'orbit';
     this.stopCinematic(false);
     const fromPos = this.camera.position.clone();
@@ -254,6 +254,22 @@ export class CameraRig extends EventTarget {
       this.goal.phi = THREE.MathUtils.clamp(c.base.phi + w * 0.1 * Math.sin(c.t * 0.13), L.phiMin, L.phiMax);
       this.goal.radius = THREE.MathUtils.clamp(c.base.radius + w * 0.5 * Math.sin(c.t * 0.09 + 2.0), L.rMin, L.rMax);
     }
+  }
+
+  /** Where the camera stands now (or is heading), to come back to later: the Cinematic measurement. */
+  snapshot() {
+    const pose = (p) => ({ walk: { pos: p.pos.clone(), yaw: p.yaw, pitch: p.pitch } });
+    const f = this.flight;
+    if (f) return f.toMode === 'walk' ? pose(f.pose) : { name: f.name, dest: f.dest };
+    if (this.mode === 'walk') return pose(this.walk.glide ? this.walk.glide.to : this.currentWalkPose());
+    return { name: this.view, dest: { target: this.goalTarget.clone(), ...this.goal, fov: this.goalFov } };
+  }
+
+  /** Fly back to a snapshot(). */
+  returnTo(at) {
+    if (!at) return;
+    if (at.walk) this.flyToWalk(at.walk);
+    else this.flyTo(at.name, { dest: at.dest });
   }
 
   // ------------------------------------------------------------ walk
