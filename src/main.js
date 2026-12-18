@@ -16,6 +16,7 @@ import { Input, FloatingStick } from './core/input.js';
 import { createMaterials, globalUniforms } from './scene/materials.js';
 import { buildAtrium } from './scene/atrium.js';
 import { setupLighting, loadSky, bakeEnvironment, UPPER_LAYER } from './scene/lighting.js';
+import { buildShafts } from './scene/shafts.js';
 import { createFoliageMaterials, foliageUniforms } from './scene/foliage.js';
 import { buildPark } from './scene/park.js';
 import { buildPlaces, PLACE, spotUniforms, setPlaceLook, withPlaceAccent } from './scene/places.js';
@@ -52,7 +53,7 @@ camera.layers.enable(UPPER_LAYER); // the ceiling ring, drum and dome frame (kep
 const post = new PostFX(renderer, scene, camera);
 
 const app = {
-  sun: null, places: [], assignment: [], rig: null, config: null, fixedDt: 0, shadowDirty: true, frame: 0,
+  scene, camera, sun: null, places: [], assignment: [], rig: null, config: null, fixedDt: 0, shadowDirty: true, frame: 0,
 };
 window.__app = app;
 
@@ -110,6 +111,10 @@ async function init() {
   renderer.shadowMap.needsUpdate = true;
   renderer.render(scene, camera); // shadows first so the capture sees them
   bakeEnvironment(renderer, scene, new THREE.Vector3(0, 2.4, 0), { size: 256, bounces: 2 });
+  // faint sunbeams from the dome (after the bake: reflections should not hold them)
+  app.shafts = buildShafts({ sunDir: sun.position.clone().sub(sun.target.position) });
+  if (!params.has('noshafts')) scene.add(app.shafts);
+  app.atmosphere.attachShafts(app.shafts);
   doneEnv();
 
   if (params.get('spot')) spotUniforms.uSpotCol.value.forEach((c) => c.multiplyScalar(Number(params.get('spot'))));

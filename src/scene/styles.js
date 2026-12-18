@@ -36,6 +36,7 @@ const NEUTRAL_ATM = {
   sun: 2.6, sunColor: new THREE.Color(0xfff3e4), hemi: 0.35, env: 1.0, bg: 1.35,
   fog: 0.022, fogColor: new THREE.Color(0xe8dfd2), vignette: 0.32, bloom: 0.55,
 };
+const NEUTRAL_SUN_INV = new THREE.Color(1 / NEUTRAL_ATM.sunColor.r, 1 / NEUTRAL_ATM.sunColor.g, 1 / NEUTRAL_ATM.sunColor.b);
 // accent over each look, like in a shop: always warm and barely there (kelvin, level, inner/outer cone°)
 const NEUTRAL_POD = { spotK: 3200, spot: 1.0, cone: [7, 17] };
 
@@ -72,8 +73,8 @@ export const STYLES = {
   formal: {
     label: 'Строгое',
     aliases: ['строгое', 'строгий', 'подрясник', 'formal'],
-    // neutral and hushed, dark surroundings, nothing extra
-    atm: { sun: 1.55, sunColor: kelvin(5000, 0.5), hemi: 0.17, env: 0.58, bg: 0.72, fog: 0.034, fogColor: new THREE.Color(0xb7b0a7), vignette: 0.56, bloom: 0.34 },
+    // neutral and hushed, the hall a step quieter, nothing extra (stage 4: softened, it was the one jump)
+    atm: { sun: 1.85, sunColor: kelvin(5000, 0.5), hemi: 0.2, env: 0.68, bg: 0.9, fog: 0.03, fogColor: new THREE.Color(0xc6bfb6), vignette: 0.48, bloom: 0.38 },
     pod: { spotK: 3500, spot: 0.8, cone: [6, 15] },
   },
 };
@@ -150,7 +151,17 @@ export class Atmosphere {
     if (s.fog) { s.fog.density = c.fog; s.fog.color.copy(c.fogColor); }
     this.post.vignette.darkness = c.vignette;
     this.post.bloom.intensity = c.bloom;
+    // the dome's sunbeams follow the sun: dimmer and cooler or warmer with it
+    if (this.shafts) {
+      const u = this.shafts.material.uniforms;
+      this.shaftBase ??= { strength: u.uStrength.value, color: u.uColor.value.clone() };
+      u.uStrength.value = this.shaftBase.strength * (c.sun / NEUTRAL_ATM.sun);
+      u.uColor.value.copy(this.shaftBase.color).multiply(c.sunColor).multiply(NEUTRAL_SUN_INV);
+    }
   }
+
+  /** The sunbeams mesh (see shafts.js), added once the environment is baked. */
+  attachShafts(mesh) { this.shafts = mesh; this.apply(); }
 }
 
 function cloneAtm(a) {

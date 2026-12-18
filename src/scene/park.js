@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { Batch, box, planarUVxz, flatRing, cylinderShell } from './geo.js';
+import { Batch, box, planarUVxz, flatRing, cylinderShell, edgeFollowUV } from './geo.js';
+import { Skirts, footRadius } from './skirts.js';
 import { generateOlive, generateTopiary, mulberry32 } from './trees.js';
 import { addFoliageShading, addSightFade } from './foliage.js';
 import { addMacroVariation } from './materials.js';
@@ -16,6 +17,7 @@ export async function buildPark(M, F) {
   const root = new THREE.Group();
   root.name = 'park';
   const solid = new Batch();
+  const skirts = new Skirts();
   const obstacles = []; // circles {x, z, r} for walking
 
   // ---------- floating deck: elongated, turned and off-centre, so the room does not read as a ring ----------
@@ -58,37 +60,50 @@ export async function buildPark(M, F) {
       if (u1 - u0 < 0.1) continue;
       let u = u0;
       while (u < u1 - 0.02) {
-        const len = Math.min(u1 - u, 1.4 + rng() * 2.0);
+        // shorter than one repeat of the oak map along the grain (3.1 m), so no board shows the same figure twice
+        const len = Math.min(u1 - u, 1.3 + rng() * 1.6);
         const g = box(len - 0.004, 0.04, bw, 1.0);
-        const uv = g.attributes.uv; const ou = rng() * 8, ov = rng() * 8, flip = rng() < 0.5 ? -1 : 1;
-        for (let q = 0; q < uv.count; q++) { const uu = uv.getX(q), vv = uv.getY(q); uv.setXY(q, vv * 0.85 * flip + ou, uu * 0.32 + ov); }
+        // every board its own cut of the veneer: offset, mirrored either way, grain a touch finer or coarser
+        const uv = g.attributes.uv; const ou = rng() * 8, ov = rng() * 8;
+        const fu = (rng() < 0.5 ? -1 : 1) * (0.78 + rng() * 0.14), fv = (rng() < 0.5 ? -1 : 1) * (0.29 + rng() * 0.05);
+        for (let q = 0; q < uv.count; q++) { const uu = uv.getX(q), vv = uv.getY(q); uv.setXY(q, vv * fu + ou, uu * fv + ov); }
+        // the board sides show only in the gaps: shade them nearly as the tops, so a gap narrower than a
+        // pixel does not break into dark dots at a distance (the dark gap floor still draws the line near by)
+        const nr = g.attributes.normal;
+        for (let q = 0; q < nr.count; q++) {
+          if (Math.abs(nr.getY(q)) > 0.5) continue;
+          const x = nr.getX(q) * 0.3, z = nr.getZ(q) * 0.3, l = Math.hypot(x, 1, z);
+          nr.setXYZ(q, x / l, 1 / l, z / l);
+        }
         // local frame of the box: x along the board; the deck frame maps x -> its length
         g.translate(u + len / 2, H - 0.024, -v); // top 4 mm under the nosing, which covers the ends
         g.applyMatrix4(toWorld);
         const t = rng();
         const tone = 0.86 + t * 0.22, warm = 1 + (rng() - 0.5) * 0.06;
         const col = new Float32Array(g.attributes.position.count * 3);
-        for (let q = 0; q < col.length; q += 3) { col[q] = tone * warm; col[q + 1] = tone; col[q + 2] = tone / warm; }
+        // the sides (normals tilted up above) a shade darker, as a gap reads at a distance
+        const ny = g.attributes.normal;
+        for (let q = 0; q < col.length; q += 3) {
+          const k = ny.getY(q / 3) > 0.99 ? 1 : 0.72;
+          col[q] = tone * warm * k; col[q + 1] = tone * k; col[q + 2] = (tone / warm) * k;
+        }
         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         solid.add(M.oakDeck, g);
         u += len;
       }
     }
+    // a shallow floor in the gaps, 3 mm under the board tops (see M.deckGap): the 8 mm gaps no longer
+    // open onto dark board sides and the plinth, which at a distance broke into dotted lines
+    const gapFloor = new THREE.ShapeGeometry(toShape(offsetPolygon(outline, -0.1)));
+    gapFloor.rotateX(-Math.PI / 2); gapFloor.translate(0, H - 0.007, 0);
+    solid.add(M.deckGap, gapFloor);
     // oak nosing around the edge
     const ring = toShape(outline);
     ring.holes.push(toShape(offsetPolygon(outline, -0.14), THREE.Path));
     const nosing = new THREE.ExtrudeGeometry(ring, { depth: 0.084, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 1 });
-    {
-      // grain along the edge on the fascia (extrude side walls: u runs along the edge, v up), flat on top
-      const uv = nosing.attributes.uv;
-      for (const grp of nosing.groups) {
-        for (let q = grp.start; q < grp.start + grp.count; q++) {
-          const uu = uv.getX(q) / 1.2, vv = uv.getY(q) / 1.2;
-          if (grp.materialIndex === 1) uv.setXY(q, vv * 2.0, uu); else uv.setXY(q, uu, vv);
-        }
-      }
-    }
     nosing.rotateX(-Math.PI / 2); nosing.translate(0, H - 0.087, 0);
+    // a bent oak strip: grain along the edge on the top and on the fascia, as on the boards
+    edgeFollowUV(nosing, outline);
     solid.add(M.oak, nosing);
   }
   M.oakDeck.vertexColors = true;
@@ -126,7 +141,7 @@ export async function buildPark(M, F) {
       cap.holes.push(toShape(innerPts, THREE.Path));
       const seat = new THREE.ExtrudeGeometry(cap, { depth: CAP - 0.008, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: 1 });
       seat.rotateX(-Math.PI / 2); seat.translate(0, BED_H - CAP + 0.004, 0);
-      planarUVxz(seat, 1.3);
+      edgeFollowUV(seat, outer, { offset: bed.x * 3.7 });
       solid.add(M.oak, seat);
       // soil, hidden under the planting
       const soil = new THREE.ExtrudeGeometry(toShape(innerPts), { depth: BED_H - 0.07, bevelEnabled: false, curveSegments: 1 });
@@ -257,9 +272,11 @@ export async function buildPark(M, F) {
   const bowlGroup = bowl && recolourPot(bowl.scene);
   const R = ATRIUM.R_WALL;
   const BAYS = ATRIUM.BAYS;
+  const urnFoot = urnGroup ? footRadius(urnGroup) : 0;
   const placeOnFloor = (src, a, r, s, rot) => {
     const g = src.clone(); g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); g.scale.setScalar(s); g.rotation.y = rot; root.add(g);
     obstacles.push({ x: g.position.x, z: g.position.z, r: 0.42 });
+    skirts.circle(g.position.x, g.position.z, urnFoot * s, { width: 0.42, alpha: 0.34 });
   };
   for (const bay of urnGroup ? [4, 12] : []) {
     const a = (bay / BAYS) * Math.PI * 2;
@@ -271,9 +288,16 @@ export async function buildPark(M, F) {
     const plinth = box(0.9, 0.42, 0.9, 1.6);
     const m = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * r, 0.21, Math.cos(a) * r);
     solid.add(M.stone, plinth, m);
+    skirts.square(Math.sin(a) * r, Math.cos(a) * r, 0.9, a, { width: 0.4, alpha: 0.3 });
     const g = bowlGroup.clone(); g.position.set(Math.sin(a) * r, 0.42, Math.cos(a) * r); g.scale.setScalar(1.25); g.rotation.y = bay; root.add(g);
     obstacles.push({ x: g.position.x, z: g.position.z, r: 0.66 });
   }
+
+  // soft contact shading at every foot: planter on the deck, beds and the deck itself on the stone
+  skirts.circle(0, 0, planterR, { y: DECK.H + 0.002, width: 0.45, alpha: 0.32 });
+  for (const bed of beds) skirts.outline(bed.outline, { width: 0.38, alpha: 0.28 });
+  skirts.outline(deckOutline(), { width: 0.4, alpha: 0.22 });
+  root.add(skirts.build());
 
   root.add(solid.build({ name: 'park-solid' }));
   return { root, trees, beds, obstacles, planterTop: DECK.H + planterH };

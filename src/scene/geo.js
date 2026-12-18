@@ -178,3 +178,40 @@ export function cylinderShell(r, y0, y1, segs = 128, inward = true, thetaStart =
 }
 
 export const DEG = Math.PI / 180;
+
+/**
+ * Wood grain that follows a curved band (a deck nosing, a bed seat), the way a bent oak strip would:
+ * texture v runs along `outline` (arc length), u across the band on the top faces and up the side
+ * faces. Replaces planar or extrude UVs, which turn the grain across the band on the curves and
+ * jump where the extrude side walls switch from x to z. `outline` is the band's outer edge in world
+ * (x, z) as Vector2s; call it on a non-indexed geometry after it is placed (y up).
+ */
+export function edgeFollowUV(g, outline, { along = 0.32, across = 0.85, offset = 0 } = {}) {
+  const n = outline.length, cum = [0];
+  for (let i = 0; i < n; i++) { const a = outline[i], b = outline[(i + 1) % n]; cum.push(cum[i] + Math.hypot(b.x - a.x, b.y - a.y)); }
+  const L = cum[n];
+  const project = (x, z) => {
+    let best = Infinity, s = 0, d = 0;
+    for (let i = 0; i < n; i++) {
+      const a = outline[i], b = outline[(i + 1) % n];
+      const ex = b.x - a.x, ez = b.y - a.y, l2 = ex * ex + ez * ez || 1;
+      const t = Math.min(1, Math.max(0, ((x - a.x) * ex + (z - a.y) * ez) / l2));
+      const px = a.x + ex * t - x, pz = a.y + ez * t - z, dd = px * px + pz * pz;
+      if (dd < best) { best = dd; s = cum[i] + t * Math.sqrt(l2); d = Math.sqrt(dd); }
+    }
+    return [s, d];
+  };
+  const pos = g.attributes.position, nor = g.attributes.normal, uv = g.attributes.uv;
+  for (let t = 0; t < pos.count; t += 3) {
+    const sd = [0, 1, 2].map((k) => project(pos.getX(t + k), pos.getZ(t + k)));
+    // a triangle across the start of the outline: keep its arc lengths together
+    const lo = Math.min(...sd.map((q) => q[0])), hi = Math.max(...sd.map((q) => q[0]));
+    if (hi - lo > L / 2) for (const q of sd) if (q[0] < L / 2) q[0] += L;
+    for (let k = 0; k < 3; k++) {
+      const q = t + k, top = Math.abs(nor.getY(q)) > 0.7;
+      uv.setXY(q, (top ? sd[k][1] : pos.getY(q)) * across, sd[k][0] * along + offset);
+    }
+  }
+  uv.needsUpdate = true;
+  return g;
+}

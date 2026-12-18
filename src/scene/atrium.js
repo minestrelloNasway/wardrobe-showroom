@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Batch, box, planarUVxz, sweepRect, flatRing, cylinderShell, setColor, DEG } from './geo.js';
-import { globalUniforms, addMacroVariation } from './materials.js';
+import { globalUniforms, addMacroVariation, addSlabVariation } from './materials.js';
 import { HALL } from './layout.js';
 import { UPPER_LAYER } from './lighting.js';
+import { Skirts } from './skirts.js';
 
 /**
  * A compact rotunda atrium: travertine floor, 16 wall bays (piers with vertical light lines,
@@ -27,11 +28,12 @@ export function buildAtrium(M) {
   const root = new THREE.Group();
   root.name = 'atrium';
   const solid = new Batch();
+  const skirts = new Skirts();
   const lights = new Batch();
   // everything above the walls (ceiling ring, drum, dome frame): it casts its own soft shadow, see lighting.js
   const upper = new Batch();
 
-  const wallMat = withWallWash(addMacroVariation(M.stone.clone(), { scale: 0.2, amount: 0.06, desat: 0.45 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
+  const wallMat = withWallWash(addSlabVariation(addMacroVariation(M.stone.clone(), { scale: 0.2, amount: 0.06, desat: 0.45 }), { amount: 0.06 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
   const plasterWall = withWallWash(addMacroVariation(M.plaster.clone(), { scale: 0.35, amount: 0.035 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
   const floorMat = withFloorPools(M.floor, { r: R_WALL - 1.1, bays: BAYS });
 
@@ -72,6 +74,9 @@ export function buildAtrium(M) {
 
     if (type === 'passage') {
       const ow = 3.8, oh = 4.3, depth = 8.0;
+      // contact shading only along the two wall pieces beside the opening, not across the threshold
+      skirts.strip(m, -chord / 2 + pierW / 2, -ow / 2, 0, { alpha: 0.18 });
+      skirts.strip(m, ow / 2, chord / 2 - pierW / 2, 0, { alpha: 0.18 });
       const side = (chord - ow) / 2;
       solid.add(plasterWall, L(box(side, WALL_H, 0.3, 3.0), -chord / 2 + side / 2, WALL_H / 2, -0.15));
       solid.add(plasterWall, L(box(side, WALL_H, 0.3, 3.0), chord / 2 - side / 2, WALL_H / 2, -0.15));
@@ -93,6 +98,8 @@ export function buildAtrium(M) {
 
     // full-height lime-plaster panel behind
     solid.add(plasterWall, L(box(chord - pierW, WALL_H, 0.2, 3.0), 0, WALL_H / 2, -0.1));
+    // soft contact shading along the foot of the bay, running out round the piers
+    skirts.strip(m, -chord / 2 - 0.25, chord / 2 + 0.25, type === 'store' ? 0.14 : 0.05, { alpha: 0.2 });
 
     if (type === 'store') {
       const gw = openW - 0.7, gh = 3.6, y0 = 0.25;
@@ -173,7 +180,7 @@ export function buildAtrium(M) {
   const lightGroup = lights.build({ name: 'atrium-lights', castShadow: false, receiveShadow: false });
   const upperGroup = upper.build({ name: 'atrium-upper' });
   upperGroup.traverse((o) => o.layers.set(UPPER_LAYER)); // not in the sun's sharp shadow map, only in the soft one
-  root.add(solidGroup, lightGroup, upperGroup, dome);
+  root.add(solidGroup, lightGroup, upperGroup, dome, skirts.build());
   return { root, dome, domeBase, materials: { wallMat, floorMat } };
 }
 

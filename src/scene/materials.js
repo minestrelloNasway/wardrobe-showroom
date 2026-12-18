@@ -19,6 +19,53 @@ float fbm2(vec2 p){ return vnoise(p)*0.65 + vnoise(p*2.13+7.1)*0.35; }
 `;
 
 /**
+ * The travertine map holds 13 slabs in four running-bond rows (pixel rectangles of the 2048 map,
+ * y down, found from its joints; the first row wraps over the top edge). Each slab instance gets
+ * its own random value, the same over the whole slab and different in every repeat of the map,
+ * so neighbouring slabs differ a little in tone like real stone, and the 2.4 m repeat stops showing.
+ */
+const TRAVERTINE_SLABS_GLSL = /* glsl */ `
+const vec4 TRAV_SLABS[13] = vec4[13](
+  vec4(39.0, 700.0, -6.0, 424.0), vec4(700.0, 1325.0, -6.0, 424.0), vec4(1325.0, 2087.0, -6.0, 424.0),
+  vec4(123.0, 950.0, 424.0, 911.0), vec4(950.0, 1420.0, 424.0, 911.0), vec4(1420.0, 2171.0, 424.0, 911.0),
+  vec4(627.0, 1210.0, 911.0, 1397.0), vec4(1210.0, 1872.0, 911.0, 1397.0), vec4(1872.0, 2675.0, 911.0, 1397.0),
+  vec4(133.0, 642.0, 1397.0, 2042.0), vec4(642.0, 1159.0, 1397.0, 2042.0), vec4(1159.0, 1672.0, 1397.0, 2042.0),
+  vec4(1672.0, 2181.0, 1397.0, 2042.0));
+float travSlab(vec2 uv) {
+  vec2 n = floor(uv), f = uv - n;
+  vec2 p = vec2(f.x, 1.0 - f.y) * 2048.0;
+  for (int i = 0; i < 13; i++) {
+    vec4 t = TRAV_SLABS[i];
+    vec2 sz = t.yw - t.xz;
+    vec2 d = mod(p - t.xz, 2048.0);
+    if (d.x < sz.x && d.y < sz.y) {
+      // the slab's centre, counted from this pixel's own repeat: identical for all of its pixels
+      vec2 c = p - d + sz * 0.5;
+      vec2 cell = n + vec2(floor(c.x / 2048.0), -floor(c.y / 2048.0));
+      return hash12(cell * 1.731 + vec2(float(i) * 7.13, float(i) * 3.37) + 11.0);
+    }
+  }
+  return 0.5;
+}
+`;
+
+/** Slab-to-slab tone of the travertine (see TRAVERTINE_SLABS_GLSL); `amount` is the lightness spread. */
+export function addSlabVariation(material, { amount = 0.09 } = {}) {
+  return patchShader(material, `slabs${amount}`, (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      // after every other patch's helpers, since it calls hash12
+      .replace('void main() {', `${shader.fragmentShader.includes('float hash12(') ? '' : NOISE_GLSL}\n${TRAVERTINE_SLABS_GLSL}\nvoid main() {`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        float slabR = travSlab(vMapUv);
+        { float r2 = fract(slabR * 7.31 + 0.27);
+          diffuseColor.rgb *= 1.0 + (slabR - 0.5) * ${amount.toFixed(3)};
+          diffuseColor.rgb *= vec3(1.0 + (r2 - 0.5) * 0.035, 1.0, 1.0 - (r2 - 0.5) * 0.045); }`)
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        roughnessFactor *= 1.0 + (slabR - 0.5) * 0.16;`);
+  });
+}
+
+/**
  * Breaks up visible texture tiling on large surfaces with a low-frequency world-space tint.
  */
 export function addMacroVariation(material, { scale = 0.12, amount = 0.1, desat = 0.0 } = {}) {
@@ -67,11 +114,13 @@ export function createMaterials() {
   M.floor = addMacroVariation(standardFromSet(travertine, {
     roughness: 0.6, normalScale: new THREE.Vector2(0.5, 0.5), color: new THREE.Color(1.06, 1.05, 1.03), envMapIntensity: 1.0,
   }), { scale: 0.09, amount: 0.07, desat: 0.38 });
+  addSlabVariation(M.floor, { amount: 0.09 });
 
   // Same stone for cladding blocks (walls, planter rims, benches)
   M.stone = addMacroVariation(standardFromSet(travertine, {
     roughness: 0.85, normalScale: new THREE.Vector2(0.8, 0.8), color: new THREE.Color(1.08, 1.07, 1.05),
   }), { scale: 0.2, amount: 0.06, desat: 0.35 });
+  addSlabVariation(M.stone, { amount: 0.07 });
 
   // smooth honed limestone, no joints: turned/cast pieces (planters, podium drums)
   M.stoneSmooth = addMacroVariation(new THREE.MeshStandardMaterial({
@@ -106,6 +155,15 @@ export function createMaterials() {
   M.slatGap = withSlatFade(new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.9 }),
     { pitch: 0.09, toward: [0.348, 0.1877, 0.0776], share: 0.3 }); // towards the oak's mean colour
   M.deckReveal = new THREE.MeshStandardMaterial({ color: 0x5b5046, roughness: 0.95 });
+  // the floor of the gaps between deck boards, just under their tops: dark where a gap is wider than
+  // a couple of pixels, the boards' own tone where it is thinner (then a dark gap only breaks into dots)
+  M.deckGap = withSlatFade(new THREE.MeshStandardMaterial({ name: 'deckGap', color: 0x3a2f26, roughness: 0.92 }),
+    { pitch: 0.033, toward: [0.29, 0.165, 0.072], share: 0 });
+  // take the sun's shadow as the board tops do: the shadow map cannot resolve an 8 mm gap and would
+  // put every gap in shade, dark dots again
+  patchShader(M.deckGap, 'gapShadowLift', (shader) => {
+    shader.vertexShader = shader.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nworldPosition.y += 0.008;');
+  });
 
   // Neon / LED light lines: unlit warm white, picked up by bloom.
   M.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.66, 0.36).multiplyScalar(3.4), fog: false, side: THREE.DoubleSide });
