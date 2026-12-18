@@ -22,6 +22,7 @@ import { buildPark } from './scene/park.js';
 import { buildPlaces, PLACE, spotUniforms, setPlaceLook, withPlaceAccent } from './scene/places.js';
 import { Atmosphere, STYLES } from './scene/styles.js';
 import { ScanManager } from './scene/splats.js';
+import { PerfHud, onTripleTap } from './core/hud.js';
 import { HALL, PLANTER, SHOE_WALL, groundAt, deckOutline, pointInPolygon, closestOnPolygon } from './scene/layout.js';
 
 const params = new URLSearchParams(location.search);
@@ -68,6 +69,33 @@ let savedQuality = null;
 try { savedQuality = localStorage.getItem('quality.v2'); } catch { /* storage off (private mode, sandboxed frame) */ }
 quality.setManual(params.get('q') || (QUALITY[savedQuality] ? savedQuality : 'auto'));
 if (params.has('noao')) post.ao.enabled = false; // debug: compare without ambient occlusion
+
+// on-screen counter for checking on the phone: triple tap on the title, the H key or ?hud
+const hud = new PerfHud({
+  renderer, scene, roots: [post],
+  state: () => {
+    const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const c = post.ao.configuration;
+    const auto = quality.key === 'auto' ? `, шаг ${quality.step}` : '';
+    const sc = app.scans?.stats;
+    return {
+      quality: `${QUALITY[quality.key].label}${auto}`,
+      ao: post.ao.enabled ? `${c.aoSamples}${c.halfRes ? ', ½' : ''}` : 'выкл.',
+      dpr: renderer.getPixelRatio(),
+      buffer: `${buf.x}×${buf.y}`,
+      scans: !sc?.loaded ? (sc?.failed ? `нет, ошибок ${sc.failed}` : 'нет') : `${sc.loaded}, ${Math.round(sc.splats / 1000)} тыс.${sc.failed ? `, ошибок ${sc.failed}` : ''}`,
+      mode: app.rig ? `${app.rig.mode}${app.rig.cinematic ? ' · cinematic' : ''}` : '—',
+    };
+  },
+  cinematic: {
+    start: () => { if (app.rig && !app.rig.cinematic && !app.rig.pendingCinematic) app.rig.startCinematic(); },
+    stop: () => app.rig?.stopCinematic(),
+    isOn: () => !!(app.rig?.cinematic || app.rig?.pendingCinematic),
+  },
+});
+app.hud = hud;
+if (params.has('hud')) hud.toggle(true); else hud.restore();
+onTripleTap($('brand-title'), () => hud.toggle());
 
 async function init() {
   const configP = loadConfig();
@@ -329,13 +357,14 @@ function buildUI() {
     },
     onKey: (e, down) => {
       if (down) {
-        if ((rig.cinematic || rig.pendingCinematic) && e.code !== 'KeyC') rig.stopCinematic();
+        if ((rig.cinematic || rig.pendingCinematic) && e.code !== 'KeyC' && e.code !== 'KeyH') rig.stopCinematic();
         const digit = /^Digit([1-9])$/.exec(e.code);
         if (e.code === 'Escape' && app.collection.isOpen) app.collection.close();
         else if (e.code === 'Escape' && rig.mode === 'podium') rig.back();
         else if ((e.code === 'KeyE' || e.code === 'Enter') && app.action) doAction();
         else if (digit && Number(digit[1]) <= app.places.length) approach(Number(digit[1]) - 1);
         else if (e.code === 'Digit0') rig.flyTo('overview');
+        else if (e.code === 'KeyH') hud.toggle();
         else if (e.code === 'KeyC') { if (rig.cinematic || rig.pendingCinematic) rig.stopCinematic(); else rig.startCinematic(); }
         rig.walk.keys.add(e.code);
       } else rig.walk.keys.delete(e.code);
@@ -616,6 +645,7 @@ function updateMoving(dt) {
 }
 
 function frame(time) {
+  hud.begin(time);
   timer.update(time);
   const dt = app.fixedDt || Math.min(timer.getDelta(), 0.1);
   app.lastDt = dt;
@@ -660,6 +690,7 @@ function frame(time) {
   updateAction();
   updateMoving(dt);
   post.render(dt);
+  hud.end(dt);
   // the governor only judges frames where nothing is being rebuilt (not mid-flight, not before the first second)
   quality.update(dt, { measuring: !app.fixedDt && app.frame > 60 && rig.mode !== 'flight' });
   if (++app.frame === 4) document.title = 'ready';
