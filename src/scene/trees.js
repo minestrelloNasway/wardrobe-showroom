@@ -89,33 +89,37 @@ function randomPerp(dir, rng) {
 /**
  * Olive tree. Returns { group, wood, leaves } where wood/leaves are geometries (built at origin, y up).
  */
-export function generateOlive({ seed = 1, height = 4.2, trunkHeight = 1.4, spread = 1.0, stems = 2, leafDensity = 1, stemClear = 0.45 } = {}) {
+export function generateOlive({ seed = 1, height = 4.2, trunkHeight = 1.4, spread = 1.0, stems = 2, leafDensity = 1, stemClear = 0.45, fill = 0, innerLeaves = 0 } = {}) {
   const rng = mulberry32(seed);
+  // extra leaves (`fill` on the twigs, `innerLeaves` on the inner branches) draw from their own
+  // sequence, so the tree keeps exactly the shape it had without them
+  const rngFill = mulberry32(seed * 7919 + 13);
   const wood = new GeoBuilder();
   const leaves = new GeoBuilder();
   const maxDepth = 4;
   const crownCentre = new THREE.Vector3(0, trunkHeight + (height - trunkHeight) * 0.5, 0);
 
-  function addSprigs(pts, depth) {
-    // olive sprigs along the outer part of a twig
+  function addSprigs(pts, depth, R = rng, share = depth >= maxDepth ? 1.0 : 0.55, inner = false) {
+    // olive sprigs along the outer part of a twig (inner branches: along most of it, hanging lower,
+    // so the crown stays full seen from under it, on foot)
     const total = pts.length;
     let len = 0; for (let i = 1; i < total; i++) len += pts[i].distanceTo(pts[i - 1]);
-    const count = Math.round((len / 0.045) * leafDensity * (depth >= maxDepth ? 1.0 : 0.55));
+    const count = Math.round((len / 0.045) * leafDensity * share);
     for (let k = 0; k < count; k++) {
-      const t = 0.2 + 0.8 * Math.pow(rng(), 0.7);
+      const t = inner ? 0.35 + 0.65 * R() : 0.2 + 0.8 * Math.pow(R(), 0.7);
       const i = Math.min(total - 2, Math.floor(t * (total - 1)));
-      const p = pts[i].clone().lerp(pts[i + 1], rng());
+      const p = pts[i].clone().lerp(pts[i + 1], R());
       const bdir = pts[i + 1].clone().sub(pts[i]).normalize();
       const out = p.clone().sub(crownCentre).setY(0).normalize();
       // sprig direction: along the twig, splayed outwards and drooping a little
-      const d = bdir.clone().multiplyScalar(0.6).addScaledVector(out, 0.55 + rng() * 0.4).addScaledVector(randomPerp(bdir, rng), 0.5);
-      d.y -= 0.15 + rng() * 0.35;
+      const d = bdir.clone().multiplyScalar(0.6).addScaledVector(out, 0.55 + R() * 0.4).addScaledVector(randomPerp(bdir, R), 0.5);
+      d.y -= inner ? 0.35 + R() * 0.45 : 0.15 + R() * 0.35;
       d.normalize();
-      sprig(p, d, 0.3 + rng() * 0.16, rng() < 0.5 ? 0 : 1);
+      sprig(p, d, 0.3 + R() * 0.16, R() < 0.5 ? 0 : 1, R);
     }
   }
 
-  function sprig(p, d, len, row) {
+  function sprig(p, d, len, row, rng) {
     const side = randomPerp(d, rng).multiplyScalar(len * 0.135);
     const normal = new THREE.Vector3().crossVectors(d, side).normalize();
     // atlas rows: row 0 at v=[0.75,1], row 1 at v=[0.5,0.75]
@@ -155,6 +159,8 @@ export function generateOlive({ seed = 1, height = 4.2, trunkHeight = 1.4, sprea
     tube(wood, pts, radii, radialSegs, { gnarl: depth === 0 ? 0.16 : depth === 1 ? 0.08 : 0, rng, flex0: flexBase, flex1: Math.min(flexEnd, 1) });
 
     if (depth >= maxDepth - 1) addSprigs(pts, depth);
+    if (fill > 0 && depth >= maxDepth - 1) addSprigs(pts, depth, rngFill, fill * (depth >= maxDepth ? 1.0 : 0.55));
+    if (innerLeaves > 0 && depth === maxDepth - 2) addSprigs(pts, depth, rngFill, innerLeaves, true);
     if (depth >= maxDepth) return;
     const children = depth === 0 ? 3 : depth >= 2 ? 3 : 2 + (rng() < 0.6 ? 1 : 0);
     for (let c = 0; c < children; c++) {

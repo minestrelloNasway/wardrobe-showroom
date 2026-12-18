@@ -11,11 +11,24 @@ import { loadTexture } from './assets.js';
  * Changes of resolution reallocate the render targets, so they never happen while the picture
  * is still: on the way into «Осмотреть» the switch lands in the middle of the flight (motion blur
  * hides it), and the depth blur fades in over half a second. In «Авто» a governor also watches the
- * frame time and lowers the resolution if the device cannot hold ~50 fps, then tries again later.
+ * frame time and, if the device cannot hold ~50 fps, steps down a ladder: the AO's samples first,
+ * then the resolution, never below a floor (1.75x on foot, so near leaves keep clean edges); it
+ * climbs back after a while of comfortable frames.
  *
  * Nothing here was measured on an iPhone: these are targets, see REPORT.md.
  */
 const dev = () => window.devicePixelRatio || 1;
+
+/** The governor's ladder in «Авто», cheapest loss first: AO samples, then resolution (to the floor). */
+const LADDER = [
+  { ao: null, scale: 1 },
+  { ao: { samples: 6, denoise: 3 }, scale: 1 },
+  { ao: { samples: 4, denoise: 2 }, scale: 1 },
+  { ao: { samples: 4, denoise: 2 }, scale: 0.875 },
+  { ao: { samples: 4, denoise: 2 }, scale: 0.75 },
+];
+/** Lowest resolution the governor may reach: walking 1.75x (alpha-cut leaves step below that), a look 2x. */
+const FLOOR = { walk: 1.75, inspect: 2 };
 
 export const QUALITY = {
   auto: {
@@ -47,7 +60,7 @@ export class QualityManager {
     this.key = 'auto';
     this.ctx = 'walk';
     this.pending = null;
-    this.gov = 1; // governor scale on the resolution (auto only)
+    this.step = 0; // governor step on LADDER (auto only)
     this.perf = { acc: 0, n: 0, t: 0, good: 0 };
     this.dpr = 0;
     this.aoKey = '';
@@ -69,7 +82,7 @@ export class QualityManager {
 
   setManual(key) {
     this.key = QUALITY[key] ? key : 'auto';
-    this.gov = 1;
+    this.step = 0;
     this.applyStatic();
     this.applyContext(true);
     this.listeners.forEach((f) => f(this.key));
@@ -109,7 +122,9 @@ export class QualityManager {
 
   applyContext(force) {
     const c = this.profile[this.ctx];
-    const ao = c.ao, aoKey = `${ao.half}${ao.samples}${ao.denoise}`;
+    const cut = this.profile.governor ? LADDER[this.step].ao : null;
+    const ao = cut ? { ...c.ao, samples: Math.min(c.ao.samples, cut.samples), denoise: Math.min(c.ao.denoise, cut.denoise) } : c.ao;
+    const aoKey = `${ao.half}${ao.samples}${ao.denoise}`;
     if (force || aoKey !== this.aoKey) { this.post.setAO(ao); this.aoKey = aoKey; }
     this.post.setBlur(c.blur);
     this.updateDpr(force);
@@ -118,8 +133,9 @@ export class QualityManager {
   targetDpr() {
     const c = this.profile[this.ctx];
     const cap = Math.min(dev(), c.dpr);
-    // the governor never takes a still picture below 1.5x (pixelation was the original complaint)
-    return Math.max(Math.min(cap, 1.5), Math.round(cap * this.gov * 8) / 8);
+    if (!this.profile.governor) return cap;
+    // never below the context's floor (pixelated leaves were the complaint), nor above the cap
+    return Math.max(Math.min(cap, FLOOR[this.ctx]), Math.round(cap * LADDER[this.step].scale * 8) / 8);
   }
 
   updateDpr(force) {
@@ -142,13 +158,13 @@ export class QualityManager {
     if (f.t < 2) return;
     const avg = f.acc / f.n;
     f.acc = 0; f.n = 0; f.t = 0;
-    if (avg > 1 / 48 && this.gov > 0.55) {
-      this.gov = Math.max(0.55, this.gov - 0.15);
+    if (avg > 1 / 48 && this.step < LADDER.length - 1) {
+      this.step++;
       f.good = 0;
-      this.updateDpr(false);
-    } else if (avg < 1 / 57 && this.gov < 1) {
+      this.applyContext(false);
+    } else if (avg < 1 / 57 && this.step > 0) {
       // only try higher again after a while of comfortable frames
-      if (++f.good >= 3) { this.gov = Math.min(1, this.gov + 0.1); f.good = 0; this.updateDpr(false); }
+      if (++f.good >= 3) { this.step--; f.good = 0; this.applyContext(false); }
     } else f.good = 0;
   }
 

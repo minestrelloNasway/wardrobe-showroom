@@ -92,6 +92,15 @@ html, body {
 .dock button.num.is-near:not(.is-active)::after { content: ''; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--accent); }
 .dock .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
 .dock button, .dock .sep { flex: none; }
+/* steps the row takes, one at a time, only while it would not fit (main.js: fitViews) */
+.dock__views.is-tight button.num { width: 24px; min-width: 24px; }
+.dock__views.is-tight button:not(.num) { padding: 0 6px; }
+.dock__views.is-tighter button.num { width: 22px; min-width: 22px; }
+.dock__views.is-tighter button:not(.num) { padding: 0 5px; font-size: 11px; letter-spacing: 0.02em; }
+.dock__views.is-tighter .sep { margin: 0 1px; }
+.dock__views.fade-r { mask-image: linear-gradient(90deg, #000 86%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); }
+.dock__views.fade-l { mask-image: linear-gradient(270deg, #000 86%, transparent); -webkit-mask-image: linear-gradient(270deg, #000 86%, transparent); }
+.dock__views.fade-l.fade-r { mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent); }
 
 .hint {
   position: absolute; left: 50%; bottom: calc(134px + var(--safe-b)); transform: translateX(-50%);
@@ -184,7 +193,6 @@ html, body {
   .dock__views { width: 100%; justify-content: flex-start; }
   .dock__views > :first-child { margin-left: auto; }
   .dock__views > :last-child { margin-right: auto; }
-  .dock__views.is-overflow { mask-image: linear-gradient(90deg, #000 86%, transparent); -webkit-mask-image: linear-gradient(90deg, #000 86%, transparent); }
   .dock__modes { border-left: 0; padding-left: 0; margin-left: 0; border-top: 1px solid var(--line); padding-top: 4px; }
   .hint { bottom: calc(176px + var(--safe-b)); }
   .action { bottom: calc(120px + var(--safe-b)); }

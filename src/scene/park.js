@@ -3,7 +3,7 @@ import { Batch, box, planarUVxz, flatRing, cylinderShell, edgeFollowUV } from '.
 import { Skirts, footRadius } from './skirts.js';
 import { generateOlive, generateTopiary, mulberry32 } from './trees.js';
 import { addFoliageShading, addSightFade } from './foliage.js';
-import { addMacroVariation } from './materials.js';
+import { addMacroVariation, patchShader } from './materials.js';
 import { loadGLTF, pbrSet } from '../core/assets.js';
 import { ATRIUM } from './atrium.js';
 import { DECK, PLANTER, BEDS, BED_H, BED_RIM, bedOutline, deckOutline, offsetPolygon, pointInPolygon } from './layout.js';
@@ -81,12 +81,8 @@ export async function buildPark(M, F) {
         const t = rng();
         const tone = 0.86 + t * 0.22, warm = 1 + (rng() - 0.5) * 0.06;
         const col = new Float32Array(g.attributes.position.count * 3);
-        // the sides (normals tilted up above) a shade darker, as a gap reads at a distance
-        const ny = g.attributes.normal;
-        for (let q = 0; q < col.length; q += 3) {
-          const k = ny.getY(q / 3) > 0.99 ? 1 : 0.72;
-          col[q] = tone * warm * k; col[q + 1] = tone * k; col[q + 2] = (tone / warm) * k;
-        }
+        // the sides take the tops' tone here; M.oakDeck darkens them only where a gap is wide on screen
+        for (let q = 0; q < col.length; q += 3) { col[q] = tone * warm; col[q + 1] = tone; col[q + 2] = tone / warm; }
         g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
         solid.add(M.oakDeck, g);
         u += len;
@@ -107,6 +103,7 @@ export async function buildPark(M, F) {
     solid.add(M.oak, nosing);
   }
   M.oakDeck.vertexColors = true;
+  boardSides(M.oakDeck);
 
   // ---------- central planter: the big olive over moss and low greenery ----------
   const planterR = PLANTER.R, planterH = PLANTER.H;
@@ -170,7 +167,8 @@ export async function buildPark(M, F) {
     return g;
   };
   // standard-form olive: clean stems, crown lifted above the figures so the deck stays readable
-  addTree({ seed: 11, height: 5.5, trunkHeight: 2.05, stems: 3, spread: 1.2, leafDensity: 1.3, stemClear: 0.82 }, 0, mossY, 0, 0.4);
+  // the one tree the visitor walks under: denser, with leaves on the inner branches too
+  addTree({ seed: 11, height: 5.5, trunkHeight: 2.05, stems: 3, spread: 1.2, leafDensity: 1.3, stemClear: 0.82, fill: 0.3, innerLeaves: 0.5 }, 0, mossY, 0, 0.4);
   beds.forEach((b, i) => {
     if (!b.tree) return;
     // off the middle of the bed, towards one end
@@ -396,4 +394,32 @@ function recolourPot(scene) {
     }
   });
   return scene;
+}
+
+/**
+ * Deck board sides (normals tilted up above, tops straight up). Where an 8 mm gap is a few pixels
+ * wide on screen the far side of the gap goes a shade darker and draws it; narrower than that a side
+ * face covers only every other pixel and breaks into dotted lines, so it takes the tops' normal and
+ * tone. The gap's width on screen is the pixel footprint on the deck plane, across the boards.
+ */
+function boardSides(material) {
+  const a = DECK.rot + Math.PI / 2; // boards run along x of the deck frame, mapped by toWorld
+  const across = `vec3(${Math.sin(a).toFixed(5)}, 0.0, ${Math.cos(a).toFixed(5)})`;
+  return patchShader(material, 'boardSides', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBoardPos;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvBoardPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBoardPos;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { float sideFace = 1.0 - smoothstep(0.975, 0.995, abs(inverseTransformDirection(nonPerturbedNormal, viewMatrix).y));
+          vec3 ray = vBoardPos - cameraPosition;
+          float ry = ray.y < 0.0 ? min(ray.y, -1e-3) : max(ray.y, 1e-3);
+          vec3 dx = dFdx(vBoardPos), dy = dFdy(vBoardPos);
+          dx -= ray * (dx.y / ry); dy -= ray * (dy.y / ry); // the same footprint slid onto the deck plane
+          float perPx = max(abs(dot(dx, ${across})), abs(dot(dy, ${across})));
+          float wide = smoothstep(1.2, 2.8, 0.008 / max(perPx, 1e-6));
+          normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), sideFace * (1.0 - wide)));
+          diffuseColor.rgb *= 1.0 - 0.28 * sideFace * wide; }`);
+  });
 }

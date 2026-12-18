@@ -240,9 +240,21 @@ function buildUI() {
   const sep = document.createElement('span'); sep.className = 'sep'; views.appendChild(sep);
   // a number takes the visitor (on foot) to a step in front of that look; «Осмотреть» is then one tap away
   for (let i = 0; i < app.places.length; i++) mk(`podium-${i}`, String(i + 1), placeLabel(i), 'num', () => approach(i));
-  // on a narrow phone the row may not fit: only then scroll it and fade its right edge
-  const fitViews = () => views.classList.toggle('is-overflow', views.scrollWidth > views.clientWidth + 1);
-  new ResizeObserver(fitViews).observe(views);
+  // on a narrow phone the row may not fit: first tighten it a step or two (every place stays in view
+  // at 375-390 px with 8 places); only past that scroll it, fading the edge that has more behind it
+  const over = () => views.scrollWidth > views.clientWidth + 1;
+  const fades = () => {
+    const more = over();
+    views.classList.toggle('fade-l', more && views.scrollLeft > 2);
+    views.classList.toggle('fade-r', more && views.scrollLeft < views.scrollWidth - views.clientWidth - 2);
+  };
+  const fitViews = () => {
+    views.classList.remove('is-tight', 'is-tighter');
+    for (const step of ['is-tight', 'is-tighter']) { if (!over()) break; views.classList.add(step); }
+    fades();
+  };
+  new ResizeObserver(fitViews).observe($('dock'));
+  views.addEventListener('scroll', fades, { passive: true });
   document.fonts?.ready.then(fitViews);
 
   app.collection = new Collection({
@@ -345,9 +357,19 @@ function buildUI() {
   syncUI();
 }
 
+/** When the dock's row of places scrolls (many places on a narrow phone), keep the current one in view. */
+function revealInDock(button) {
+  const row = button?.parentElement;
+  if (!row || row.scrollWidth <= row.clientWidth + 1) return;
+  const left = button.offsetLeft - row.offsetLeft, right = left + button.offsetWidth, pad = 28;
+  if (left - pad < row.scrollLeft) row.scrollTo({ left: Math.max(0, left - pad), behavior: 'smooth' });
+  else if (right + pad > row.scrollLeft + row.clientWidth) row.scrollTo({ left: right + pad - row.clientWidth, behavior: 'smooth' });
+}
+
 function syncUI() {
   const rig = app.rig;
   document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('is-active', b.dataset.view === rig.view));
+  revealInDock(document.querySelector('#views button.is-active'));
   document.querySelector('[data-mode="cinematic"]').classList.toggle('is-active', rig.cinematic || !!rig.pendingCinematic);
   document.querySelector('[data-mode="walk"]').classList.toggle('is-active', rig.view === 'walk');
   document.querySelector('[data-mode="collection"]').classList.toggle('is-active', !!app.collection?.isOpen);
@@ -490,6 +512,7 @@ function updateAction() {
   else if (next?.kind === 'back') el.innerHTML = '<i>←</i> Назад';
   el.classList.toggle('is-on', !!next);
   document.querySelectorAll('#views button.num').forEach((b, i) => b.classList.toggle('is-near', next?.kind === 'inspect' && next.i === i));
+  revealInDock(document.querySelector('#views button.num.is-near'));
 }
 
 function doAction() {
@@ -555,8 +578,9 @@ function start() {
   renderer.setAnimationLoop(frame);
 }
 
+const NO_FADE = new THREE.Vector2(0, 0.001);
 const NEAR_FADE = {
-  walk: new THREE.Vector2(0.5, 1.3),
+  walk: new THREE.Vector2(0.3, 0.8), // on foot only what brushes the lens: the crown overhead stays full
   podium: new THREE.Vector2(0.9, 1.8),
   orbit: new THREE.Vector2(2.0, 3.2),
   flight: new THREE.Vector2(1.8, 3.2),
@@ -569,11 +593,13 @@ function updateFocusFade(k) {
   let i = -1;
   if (rig.mode === 'podium') i = rig.podium;
   else if (rig.mode === 'flight' && rig.flight?.name?.startsWith('podium')) i = Number(rig.flight.name.split('-')[1]);
-  else if (rig.mode === 'walk') i = app.focusIndex ?? (app.action?.kind === 'inspect' ? app.action.i : -1);
+  // on foot only on the way to a look the visitor chose (a number): a passing glance should not thin the crown
+  else if (rig.mode === 'walk') i = app.focusIndex ?? -1;
   if (i >= 0) {
     focusWorld.copy(chestOf(i)).applyMatrix4(camera.matrixWorldInverse);
     u.x = focusWorld.x; u.y = focusWorld.y; u.z = focusWorld.z;
   }
+  if (params.has('nofade')) i = -1;
   u.w += ((i >= 0 ? 1 : 0) - u.w) * k;
 }
 
@@ -614,7 +640,7 @@ function frame(time) {
   post.focusTarget.copy(rig.focus);
   foliageUniforms.uSunView.value.copy(app.sun.position).sub(app.sun.target.position).normalize().transformDirection(camera.matrixWorldInverse);
   // leaves near the lens dissolve, a wider band around the hall and in flights, a narrow one on foot
-  const fade = NEAR_FADE[rig.mode] ?? NEAR_FADE.orbit;
+  const fade = params.has('nofade') ? NO_FADE : NEAR_FADE[rig.mode] ?? NEAR_FADE.orbit; // ?nofade: debug, compare
   const kf = app.fixedDt ? 1 : 1 - Math.exp(-3 * dt);
   foliageUniforms.uNearFade.value.lerp(fade, kf);
   updateFocusFade(kf);

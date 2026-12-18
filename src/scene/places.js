@@ -103,6 +103,21 @@ export function spotFor(place) {
   return new THREE.Vector3(Math.sin(a) * rMin, PLACE.SPOT_Y, Math.cos(a) * rMin);
 }
 
+/**
+ * Wool pile seen edge-on catches the light along its fibres, so a real rug looks lighter at a low
+ * angle, just as the stone around it gets lighter from its own gloss. Without this a matte rug turns
+ * into a dark smudge from eye height in the walk, while from above it reads as the grey-beige rug.
+ */
+function withWoolSheen(material, { amount = 0.55, power = 4.0 } = {}) {
+  return patchShader(material, 'woolsheen', (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `{
+        float woolG = pow(1.0 - clamp(dot(nonPerturbedNormal, geometryViewDir), 0.0, 1.0), ${power.toFixed(1)});
+        outgoingLight *= 1.0 + ${amount.toFixed(3)} * woolG * vec3(1.0, 0.985, 0.96);
+      }
+      #include <opaque_fragment>`);
+  });
+}
+
 /** Rounded-rectangle rug with a soft rolled edge (bevel); UVs in metres. */
 function rugGeometry() {
   const { RUG_W: w, RUG_D: d, RUG_CORNER: c, RUG_T: t } = PLACE;
@@ -130,11 +145,11 @@ export async function buildPlaces(M, placesCfg) {
   const P = PLACE;
 
   const wool = pbrSet('rug');
-  const rugMat = withPlaceAccent(addMacroVariation(new THREE.MeshStandardMaterial({
+  const rugMat = withWoolSheen(withPlaceAccent(addMacroVariation(new THREE.MeshStandardMaterial({
     name: 'rug', map: wool.map, normalMap: wool.normalMap, normalScale: new THREE.Vector2(1.0, 1.0),
     // the baked wool colour is a touch dark under the dome; lift it to just below the travertine, warm grey-beige
-    aoMap: wool.arm, aoMapIntensity: 0.6, color: new THREE.Color(1.2, 1.16, 1.1), roughness: 1, envMapIntensity: 0.55,
-  }), { scale: 1.6, amount: 0.03, desat: 0.1 }));
+    aoMap: wool.arm, aoMapIntensity: 0.6, color: new THREE.Color(1.16, 1.12, 1.06), roughness: 1, envMapIntensity: 0.85,
+  }), { scale: 1.6, amount: 0.03, desat: 0.1 })));
   // matte, warm and light: a neutral stand-in until the scans arrive
   const mannequinMat = withPlaceAccent(new THREE.MeshStandardMaterial({
     name: 'mannequin', color: new THREE.Color(0.7, 0.655, 0.6), roughness: 0.88, metalness: 0, envMapIntensity: 0.6,
