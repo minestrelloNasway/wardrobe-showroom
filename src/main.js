@@ -90,7 +90,8 @@ async function init() {
   withPlaceAccent(M.floor);
   withPlaceAccent(M.oakDeck);
   checkLayout();
-  app.scans = new ScanManager(scene, renderer);
+  app.scans = new ScanManager(scene, renderer, config.scans);
+  app.scans.onChange = () => { app.shadowDirty = true; };
   app.assignment = loadAssignment(config);
   applyAssignment({ scans: false });
   app.atmosphere = new Atmosphere({ scene, sun, hemi, post });
@@ -634,6 +635,12 @@ function frame(time) {
   }
 
   app.atmosphere.update(dt);
+  {
+    // scans by distance: the look being inspected (or flown to), then the one walked to, then the nearest
+    const insp = rig.mode === 'podium' ? rig.podium : /^podium-\d+$/.test(rig.view || '') ? Number(rig.view.slice(7)) : null;
+    const focus = app.action?.kind === 'inspect' ? app.action.i : app.focusIndex ?? null;
+    app.scans.update(dt, { camera, inspect: insp, focus, atmosphere: app.atmosphere });
+  }
   if (rig.mode !== 'static') rig.update(dt, { collide });
   else if (Math.abs(camera.fov - rig.fov) > 1e-3) { camera.fov = rig.fov; camera.updateProjectionMatrix(); }
   camera.updateMatrixWorld();

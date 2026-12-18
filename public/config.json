@@ -23,5 +23,6 @@
     {"id": "look-8", "name": "Образ 8", "style": "Кэжуал", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
     {"id": "look-9", "name": "Образ 9", "style": "Стритвир", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
     {"id": "look-10", "name": "Образ 10", "style": "Строгое", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true}
-  ]
+  ],
+  "scans": { "maxLoaded": 3, "loadRadius": 11, "unloadRadius": 14, "exposure": 1, "tint": "#ffffff", "followLight": 0.5 }
 }

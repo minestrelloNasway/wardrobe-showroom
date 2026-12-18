@@ -162,6 +162,16 @@ export class Atmosphere {
 
   /** The sunbeams mesh (see shafts.js), added once the environment is baked. */
   attachShafts(mesh) { this.shafts = mesh; this.apply(); }
+
+  /**
+   * The current light relative to the neutral hall, for scans (their own light is baked in):
+   * `level` is the sun's intensity ratio, `color` its colour ratio per channel. Writes into `out`.
+   */
+  lightRatio(out = { level: 1, color: new THREE.Color() }) {
+    out.level = this.cur.sun / NEUTRAL_ATM.sun;
+    out.color.copy(this.cur.sunColor).multiply(NEUTRAL_SUN_INV);
+    return out;
+  }
 }
 
 function cloneAtm(a) {

@@ -12,10 +12,21 @@ import { resolveStyle } from '../scene/styles.js';
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'];
 const STORE_KEY = 'wardrobe.placements.v1';
 
+/**
+ * `?config=name.json` reads another file from the site root instead of config.json (a plain file
+ * name only), e.g. config.test.json with the generated test scans.
+ */
+function configFile() {
+  const name = new URLSearchParams(location.search).get('config');
+  if (name && /^[\w-]+(\.[\w-]+)*\.json$/.test(name)) return name;
+  if (name) console.warn(`?config=${name}: нужно просто имя файла .json в корне сайта, читаю config.json`);
+  return 'config.json';
+}
+
 export async function loadConfig() {
   let raw = {};
   try {
-    const r = await fetch(assetUrl('config.json'), { cache: 'no-cache' });
+    const r = await fetch(assetUrl(configFile()), { cache: 'no-cache' });
     raw = await r.json();
   } catch (e) {
     console.warn('config.json не прочитан, используется пустая коллекция', e);
@@ -29,12 +40,15 @@ export function normalizeConfig(raw) {
     name: l.name || `Образ ${i + 1}`,
     style: l.style || '',
     styleKey: resolveStyle(l.style),
-    url: l.url || null,
+    url: scanUrl(l.url, l.id ?? i + 1),
     format: l.format || null,
     preview: l.preview || null,
     position: l.position || [0, 0, 0],
     rotation: l.rotation || [0, 0, 0],
-    scale: l.scale ?? 1,
+    scale: num(l.scale, 1, 0.001, 1000),
+    height: l.height == null ? null : num(l.height, null, 0.3, 3),
+    exposure: num(l.exposure, 1, 0.1, 4),
+    tint: colour(l.tint),
     hidePlaceholder: l.hidePlaceholder !== false,
   }));
   // ids must be unique
@@ -51,7 +65,18 @@ export function normalizeConfig(raw) {
   let season = String(raw.season || 'summer').toLowerCase();
   if (!SEASONS.includes(season)) { console.warn(`config.json: неизвестный сезон "${raw.season}"`); season = 'summer'; }
 
-  const cfg = { title: raw.title || 'Гардероб', subtitle: raw.subtitle || 'Шоурум', season, places, looks };
+  const sc = raw.scans || {};
+  const loadRadius = num(sc.loadRadius, 11, 1, 60);
+  const scans = {
+    maxLoaded: Math.round(num(sc.maxLoaded, 3, 0, 16)), // full scans in memory at once
+    loadRadius, // a scan loads when the camera comes this close to its place (metres)...
+    unloadRadius: Math.max(loadRadius + 0.5, num(sc.unloadRadius, 14, 1, 80)), // ...and unloads past this
+    exposure: num(sc.exposure, 1, 0.1, 4), // all scans, on top of each look's own
+    tint: colour(sc.tint),
+    followLight: num(sc.followLight, 0.5, 0, 1), // how much scans follow the hall's light (0 = as shot)
+  };
+
+  const cfg = { title: raw.title || 'Гардероб', subtitle: raw.subtitle || 'Шоурум', season, places, looks, scans };
   cfg.defaultAssignment = defaultAssignment(cfg);
   return cfg;
 }
@@ -92,4 +117,26 @@ export function saveAssignment(assignment) {
 
 export function clearAssignment() {
   try { localStorage.removeItem(STORE_KEY); } catch { /* ignore */ }
+}
+
+function num(v, fallback, min, max) {
+  const n = Number(v);
+  return v == null || v === '' || !Number.isFinite(n) ? fallback : Math.min(max, Math.max(min, n));
+}
+
+/** '#rrggbb' or [r, g, b] (0..1) -> [r, g, b]; white otherwise. */
+function colour(v) {
+  if (Array.isArray(v) && v.length === 3 && v.every((c) => Number.isFinite(Number(c)))) return v.map((c) => Math.min(2, Math.max(0, Number(c))));
+  const m = typeof v === 'string' && /^#?([0-9a-f]{6})$/i.exec(v.trim());
+  if (m) { const n = parseInt(m[1], 16); return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
+  return [1, 1, 1];
+}
+
+/** A scan's address: a path on this site or a full https:// address; anything else is ignored. */
+function scanUrl(v, id) {
+  if (v == null || v === '') return null;
+  const u = String(v).trim();
+  if (/^https:\/\//i.test(u) || !/^[a-z][a-z0-9+.-]*:|^\/\//i.test(u)) return u;
+  console.warn(`config.json: у образа "${id}" адрес скана должен быть путём на сайте или https://, пропускаю: ${u}`);
+  return null;
 }
