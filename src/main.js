@@ -28,7 +28,9 @@ const $ = (id) => document.getElementById(id);
 const container = $('app');
 const isTouch = isMobile || matchMedia('(pointer: coarse)').matches;
 
+let loadFailed = false; // once the hall cannot load, the message stays (no percentage over it)
 const progress = new Progress((v) => {
+  if (loadFailed) return;
   const p = Math.round(v * 100);
   $('loader-bar').style.width = `${p}%`;
   $('loader-pct').textContent = `${p}%`;
@@ -54,7 +56,8 @@ quality.onChange((key) => {
   document.querySelectorAll('.quality button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === key)));
   app.shadowDirty = true;
 });
-const savedQuality = localStorage.getItem('quality.v2');
+let savedQuality = null;
+try { savedQuality = localStorage.getItem('quality.v2'); } catch { /* storage off (private mode, sandboxed frame) */ }
 quality.setManual(params.get('q') || (QUALITY[savedQuality] ? savedQuality : 'auto'));
 if (params.has('noao')) post.ao.enabled = false; // debug: compare without ambient occlusion
 
@@ -609,8 +612,18 @@ function onResize() {
 window.addEventListener('resize', onResize);
 
 document.querySelectorAll('.quality button').forEach((b) => b.addEventListener('click', () => {
-  localStorage.setItem('quality.v2', b.dataset.q);
+  try { localStorage.setItem('quality.v2', b.dataset.q); } catch { /* not remembered, still applied */ }
   quality.setManual(b.dataset.q);
 }));
 
-init().catch((e) => { console.error(e); $('loader-pct').textContent = 'Ошибка загрузки'; });
+init().catch((e) => {
+  console.error(e);
+  loadFailed = true;
+  const pct = $('loader-pct');
+  pct.textContent = 'Не удалось загрузить зал. ';
+  const again = document.createElement('button');
+  again.className = 'loader__retry';
+  again.textContent = 'Обновить';
+  again.addEventListener('click', () => location.reload());
+  pct.appendChild(again);
+});

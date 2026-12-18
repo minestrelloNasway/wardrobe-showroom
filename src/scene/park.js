@@ -199,20 +199,23 @@ export async function buildPark(M, F) {
   root.add(topiary);
 
   // ---------- Poly Haven plants ----------
+  // optional: a model that fails to load leaves its plants out, the hall still opens
+  const optional = (path) => loadGLTF(path).catch((e) => { console.warn('model skipped:', path, e); return null; });
   const [calathea, fern, urn, bowl] = await Promise.all([
-    loadGLTF('assets/models/calathea_orbifolia_01.glb'),
-    loadGLTF('assets/models/fern_02.glb'),
-    loadGLTF('assets/models/potted_plant_01.glb'),
-    loadGLTF('assets/models/potted_plant_02.glb'),
+    optional('assets/models/calathea_orbifolia_01.glb'),
+    optional('assets/models/fern_02.glb'),
+    optional('assets/models/potted_plant_01.glb'),
+    optional('assets/models/potted_plant_02.glb'),
   ]);
-  const calVariants = extractVariants(calathea.scene, 0.45);
-  const fernVariants = extractVariants(fern.scene, 0.45);
+  const calVariants = calathea ? extractVariants(calathea.scene, 0.45) : [];
+  const fernVariants = fern ? extractVariants(fern.scene, 0.45) : [];
 
   const ground = new THREE.Group();
   {
     const rng = mulberry32(31);
     const placements = new Map();
     const place = (variants, key, x, y, z, s) => {
+      if (!variants.length) return;
       const vi = Math.floor(rng() * variants.length);
       const k = `${key}${vi}`;
       if (!placements.has(k)) placements.set(k, { v: variants[vi], list: [] });
@@ -231,7 +234,7 @@ export async function buildPark(M, F) {
       }
     });
     // low ferns around the olive's stems, between the moss cushions
-    const fernH = fernVariants.reduce((m, v) => m + v.height, 0) / fernVariants.length;
+    const fernH = fernVariants.length ? fernVariants.reduce((m, v) => m + v.height, 0) / fernVariants.length : 1;
     for (let k = 0; k < 9; k++) {
       const a = (k / 9) * Math.PI * 2 + 0.4 + (rng() - 0.5) * 0.4, r = 0.38 + rng() * 0.34;
       if ([1.9, 3.6, 5.2].some((t) => Math.abs(Math.atan2(Math.sin(a - t), Math.cos(a - t))) < 0.35)) continue; // leave the boxwood balls clear
@@ -250,20 +253,20 @@ export async function buildPark(M, F) {
   root.add(ground);
 
   // ---------- stone urns by the passages, bowls on plinths along the wall (not in the shoe-wall sector) ----------
-  const urnGroup = recolourPot(urn.scene);
-  const bowlGroup = recolourPot(bowl.scene);
+  const urnGroup = urn && recolourPot(urn.scene);
+  const bowlGroup = bowl && recolourPot(bowl.scene);
   const R = ATRIUM.R_WALL;
   const BAYS = ATRIUM.BAYS;
   const placeOnFloor = (src, a, r, s, rot) => {
     const g = src.clone(); g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); g.scale.setScalar(s); g.rotation.y = rot; root.add(g);
     obstacles.push({ x: g.position.x, z: g.position.z, r: 0.42 });
   };
-  for (const bay of [4, 12]) {
+  for (const bay of urnGroup ? [4, 12] : []) {
     const a = (bay / BAYS) * Math.PI * 2;
     placeOnFloor(urnGroup, a - 0.17, R - 1.05, 1.55, bay);
     placeOnFloor(urnGroup, a + 0.17, R - 1.05, 1.55, bay + 1);
   }
-  for (const bay of [2, 11, 14]) {
+  for (const bay of bowlGroup ? [2, 11, 14] : []) {
     const a = (bay / BAYS) * Math.PI * 2, r = R - 0.95;
     const plinth = box(0.9, 0.42, 0.9, 1.6);
     const m = new THREE.Matrix4().makeRotationY(a).setPosition(Math.sin(a) * r, 0.21, Math.cos(a) * r);

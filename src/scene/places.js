@@ -133,18 +133,23 @@ export async function buildPlaces(M, placesCfg) {
   const rugMat = withPlaceAccent(addMacroVariation(new THREE.MeshStandardMaterial({
     name: 'rug', map: wool.map, normalMap: wool.normalMap, normalScale: new THREE.Vector2(1.0, 1.0),
     // the baked wool colour is a touch dark under the dome; lift it to just below the travertine, warm grey-beige
-    aoMap: wool.arm, aoMapIntensity: 0.6, color: new THREE.Color(1.36, 1.32, 1.26), roughness: 1, envMapIntensity: 0.55,
+    aoMap: wool.arm, aoMapIntensity: 0.6, color: new THREE.Color(1.2, 1.16, 1.1), roughness: 1, envMapIntensity: 0.55,
   }), { scale: 1.6, amount: 0.03, desat: 0.1 }));
   // matte, warm and light: a neutral stand-in until the scans arrive
   const mannequinMat = withPlaceAccent(new THREE.MeshStandardMaterial({
     name: 'mannequin', color: new THREE.Color(0.7, 0.655, 0.6), roughness: 0.88, metalness: 0, envMapIntensity: 0.6,
   }));
 
-  const gltf = await loadGLTF('assets/models/mannequin.glb');
-  gltf.scene.updateMatrixWorld(true);
   let manGeo = null; const manXform = new THREE.Matrix4();
-  // positions are quantized (KHR_mesh_quantization): keep the node's dequantization transform
-  gltf.scene.traverse((o) => { if (o.isMesh && !manGeo) { manGeo = o.geometry; manXform.copy(o.matrixWorld); } });
+  try {
+    const gltf = await loadGLTF('assets/models/mannequin.glb');
+    gltf.scene.updateMatrixWorld(true);
+    // positions are quantized (KHR_mesh_quantization): keep the node's dequantization transform
+    gltf.scene.traverse((o) => { if (o.isMesh && !manGeo) { manGeo = o.geometry; manXform.copy(o.matrixWorld); } });
+  } catch (e) {
+    console.warn('mannequin model skipped, using a turned stand-in:', e);
+  }
+  if (!manGeo) { manGeo = standInFigure(); manXform.identity(); }
 
   const rugGeo = rugGeometry();
   const fixtures = new Batch(), lenses = new Batch();
@@ -224,4 +229,16 @@ export function setPlaceLook(place, look) {
   spotUniforms.uSpotCone.value[place.index].copy(L.cone);
   place.figure.visible = !!look; // a loaded scan hides it again (splats.js)
   place.spin = 0; place.spinVel = 0;
+}
+
+/** A smooth turned figure (dress-form like), only used if the mannequin model cannot be loaded. */
+function standInFigure() {
+  const prof = [
+    [0.0, 0.0], [0.11, 0.0], [0.1, 0.06], [0.085, 0.45], [0.12, 0.85], [0.16, 0.95], [0.135, 1.08],
+    [0.15, 1.3], [0.2, 1.42], [0.16, 1.47], [0.055, 1.5], [0.05, 1.56], [0.085, 1.62], [0.095, 1.7],
+    [0.07, 1.78], [0.0, 1.8],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(prof, 48);
+  g.computeVertexNormals();
+  return g;
 }

@@ -45,8 +45,18 @@ export function pbrSet(name, repeat = [1, 1]) {
   };
 }
 
-export function loadGLTF(path) {
-  return gltfLoader.loadAsync(assetUrl(path));
+// A hosted copy may serve the models from elsewhere: models.json beside the page maps
+// 'assets/models/x.glb' to a url. Without it (GitHub Pages, dev) the models load from the build.
+let modelMap = null;
+const modelMapReady = fetch(assetUrl('models.json'), { cache: 'no-cache' })
+  .then((r) => (r.ok ? r.json() : null))
+  .catch(() => null)
+  .then((m) => { modelMap = m && typeof m === 'object' ? m : null; });
+
+export async function loadGLTF(path) {
+  await modelMapReady;
+  const mapped = modelMap?.[path];
+  return gltfLoader.loadAsync(typeof mapped === 'string' ? mapped : assetUrl(path));
 }
 
 /** Simple async step tracking on top of LoadingManager so non-network work (shader compile, env bake) shows progress too. */
