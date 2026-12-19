@@ -100,7 +100,8 @@ export class Collection {
     for (const t of this.tiles) {
       const at = asg.indexOf(t.look.id);
       const style = STYLES[t.look.styleKey]?.label;
-      t.meta.textContent = [style, at >= 0 ? `место ${at + 1}` : 'в коллекции'].filter(Boolean).join(' · ');
+      // non-breaking spaces: a narrow tile breaks the line only after the dot, never before the number
+      t.meta.textContent = [style, at >= 0 ? `место\u00a0${at + 1}` : 'в\u00a0коллекции'].filter(Boolean).join('\u00a0· ');
       t.el.classList.toggle('is-here', at === this.selected);
       t.el.classList.toggle('is-placed', at >= 0);
     }

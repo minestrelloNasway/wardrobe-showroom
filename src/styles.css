@@ -54,7 +54,7 @@ html, body {
   left: -90px; top: -70px; right: -120px; bottom: -60px;
   background: radial-gradient(closest-side, rgba(247, 242, 235, 0.9) 0%, rgba(247, 242, 235, 0.78) 50%, rgba(247, 242, 235, 0.3) 80%, rgba(247, 242, 235, 0) 100%);
 }
-.brand__eyebrow { font-size: 10.5px; letter-spacing: 0.34em; text-transform: uppercase; color: var(--ink-soft); }
+.brand__eyebrow { font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--ink-soft); }
 .brand__title { margin: 4px 0 6px; font-family: var(--serif); font-weight: 600; font-size: clamp(40px, 5.4vw, 72px); line-height: 0.95; letter-spacing: 0.005em; }
 .brand__meta { display: flex; align-items: center; gap: 10px; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-soft); }
 .brand__meta i { width: 34px; height: 1px; background: currentColor; opacity: 0.6; }
@@ -122,12 +122,12 @@ html, body {
 .sheet[hidden] { display: none; }
 .sheet.is-open { opacity: 1; transform: none; }
 .sheet__head { display: flex; align-items: flex-start; justify-content: space-between; padding: 18px 18px 10px 20px; }
-.sheet__eyebrow { font-size: 10.5px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--ink-soft); }
+.sheet__eyebrow { font-size: 11px; letter-spacing: 0.26em; text-transform: uppercase; color: var(--ink-soft); }
 .sheet__title { font-family: var(--serif); font-weight: 600; font-size: 28px; line-height: 1.05; margin-top: 4px; }
 .sheet button { appearance: none; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .sheet__close { width: 34px; height: 34px; border-radius: 50%; font-size: 22px !important; line-height: 1; color: var(--ink-soft) !important; }
 .sheet__close:hover { background: rgba(255, 255, 255, 0.7) !important; }
-.sheet__places { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 2px 20px 12px; font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-soft); }
+.sheet__places { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 2px 20px 12px; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-soft); }
 /* the place chips stay on one line under their label; with more places than fit, the row scrolls like the dock */
 .chips { display: flex; gap: 4px; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .chips::-webkit-scrollbar { display: none; }
@@ -144,7 +144,7 @@ html, body {
 .tile:hover .tile__img { transform: translateY(-1px); box-shadow: 0 8px 24px rgba(60, 45, 30, 0.14); }
 .tile.is-here:hover .tile__img { box-shadow: 0 0 0 2px var(--ink), 0 8px 24px rgba(60, 45, 30, 0.14); }
 .tile__name { font-family: var(--serif); font-weight: 600; font-size: 18px; line-height: 1.1; margin: 8px 2px 2px; }
-.tile__meta { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); margin: 0 2px 4px; }
+.tile__meta { font-size: 11px; line-height: 1.35; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-soft); margin: 0 2px 4px; }
 .sheet__foot { padding: 8px 20px 16px; border-top: 1px solid var(--line); }
 .sheet__foot button { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); padding: 8px 0; }
 
@@ -182,7 +182,7 @@ html, body {
 }
 .ui > .action { pointer-events: none; }
 .ui > .action.is-on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-.action small { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ink-soft); }
+.action small { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); }
 .action i { font-style: normal; font-size: 15px; line-height: 1; margin-right: -2px; }
 
 /* the short hop between distant looks dips through the warm paper colour */
@@ -204,10 +204,10 @@ html, body {
 @media (max-width: 640px) {
   .brand { left: 20px; top: calc(16px + var(--safe-t)); }
   .brand__title { font-size: 40px; }
-  .brand__eyebrow { font-size: 9.5px; }
-  .brand__meta { font-size: 9.5px; }
+  .brand__eyebrow { font-size: 11px; letter-spacing: 0.26em; }
+  .brand__meta { font-size: 11px; letter-spacing: 0.16em; }
   .quality { right: 14px; top: calc(16px + var(--safe-t)); }
-  .quality button { padding: 6px 10px; font-size: 10.5px; }
+  .quality button { padding: 6px 10px; font-size: 11px; }
   .sheet { left: 12px; right: 12px; width: auto; top: auto; bottom: calc(12px + var(--safe-b)); max-height: 74vh; transform: translateY(18px); border-radius: 24px; }
   .sheet.is-open { transform: none; }
   .brand::before { left: -130px; top: -80px; right: -100px; bottom: -64px; }
@@ -222,11 +222,11 @@ html, body {
   .brand { left: max(16px, env(safe-area-inset-left)); top: calc(10px + var(--safe-t)); }
   .brand__eyebrow { display: none; }
   .brand__title { font-size: 26px; margin: 0 0 4px; }
-  .brand__meta { font-size: 8.5px; letter-spacing: 0.2em; gap: 7px; }
+  .brand__meta { font-size: 11px; letter-spacing: 0.14em; gap: 7px; }
   .brand__meta i { width: 16px; }
   .brand::before { left: -56px; top: -36px; right: -64px; bottom: -30px; }
   .quality { right: max(12px, env(safe-area-inset-right)); top: calc(10px + var(--safe-t)); padding: 2px; }
-  .quality button { padding: 5px 10px; font-size: 10px; }
+  .quality button { padding: 5px 10px; font-size: 11px; }
 
   .dock { flex-direction: row; gap: 4px; width: auto; max-width: calc(100vw - 24px); border-radius: 999px; padding: 4px; bottom: calc(8px + var(--safe-b)); }
   .dock__views { width: auto; flex: 0 1 auto; min-width: 0; }
@@ -239,22 +239,22 @@ html, body {
   /* «Осмотреть» / «Назад» under the right thumb, clear of the figure and its rug */
   .action { left: auto; right: max(14px, env(safe-area-inset-right)); bottom: calc(50px + var(--safe-b)); transform: translate(0, 8px); height: 38px; padding: 0 16px; font-size: 12px; }
   .ui > .action.is-on { transform: none; }
-  .hint { bottom: calc(96px + var(--safe-b)); font-size: 10px; }
+  .hint { bottom: calc(96px + var(--safe-b)); font-size: 11px; }
 
   .sheet { left: auto; right: max(12px, env(safe-area-inset-right)); top: calc(8px + var(--safe-t)); bottom: calc(8px + var(--safe-b)); width: min(440px, 60vw); max-height: none; border-radius: 20px; transform: translateX(14px); }
   .sheet.is-open { transform: none; }
   .sheet__head { padding: 10px 12px 4px 16px; }
-  .sheet__eyebrow { font-size: 9px; }
+  .sheet__eyebrow { font-size: 11px; }
   .sheet__title { font-size: 20px; margin-top: 2px; }
   .sheet__close { width: 30px; height: 30px; }
-  .sheet__places { flex-direction: row; align-items: center; padding: 0 16px 6px; gap: 6px; font-size: 9px; }
+  .sheet__places { flex-direction: row; align-items: center; padding: 0 16px 6px; gap: 6px; font-size: 11px; letter-spacing: 0.16em; }
   .chips button { width: 26px; height: 26px; font-size: 11px; }
   .sheet__grid { grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 12px 6px; }
   .tile__img { aspect-ratio: 4 / 5; border-radius: 11px; }
   .tile__name { font-size: 14px; margin: 5px 2px 1px; }
-  .tile__meta { font-size: 8.5px; letter-spacing: 0.1em; }
+  .tile__meta { font-size: 11px; letter-spacing: 0.04em; }
   .sheet__foot { padding: 2px 16px 6px; }
-  .sheet__foot button { font-size: 10px; padding: 6px 0; }
+  .sheet__foot button { font-size: 11px; padding: 6px 0; }
   /* the open sheet stands over the right of the hall: the dock steps aside meanwhile */
   .ui:has(.sheet.is-open) .dock { opacity: 0; pointer-events: none; }
 
