@@ -127,8 +127,11 @@ html, body {
 .sheet button { appearance: none; border: 0; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
 .sheet__close { width: 34px; height: 34px; border-radius: 50%; font-size: 22px !important; line-height: 1; color: var(--ink-soft) !important; }
 .sheet__close:hover { background: rgba(255, 255, 255, 0.7) !important; }
-.sheet__places { display: flex; align-items: center; gap: 10px; padding: 2px 20px 12px; font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-soft); }
-.chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.sheet__places { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 2px 20px 12px; font-size: 10.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-soft); }
+/* the place chips stay on one line under their label; with more places than fit, the row scrolls like the dock */
+.chips { display: flex; gap: 4px; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.chips::-webkit-scrollbar { display: none; }
+.chips button { flex: none; }
 .chips button { width: 30px; height: 30px; border-radius: 50%; font-size: 12px; letter-spacing: 0; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
 .chips button.is-active { background: var(--ink); color: #f7f2ea; }
 .sheet__grid { flex: 1; overflow-y: auto; padding: 4px 16px 8px; display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; align-content: start; -webkit-overflow-scrolling: touch; }
@@ -244,7 +247,7 @@ html, body {
   .sheet__eyebrow { font-size: 9px; }
   .sheet__title { font-size: 20px; margin-top: 2px; }
   .sheet__close { width: 30px; height: 30px; }
-  .sheet__places { padding: 0 16px 6px; gap: 6px; font-size: 9px; }
+  .sheet__places { flex-direction: row; align-items: center; padding: 0 16px 6px; gap: 6px; font-size: 9px; }
   .chips button { width: 26px; height: 26px; font-size: 11px; }
   .sheet__grid { grid-template-columns: repeat(4, 1fr); gap: 8px; padding: 2px 12px 6px; }
   .tile__img { aspect-ratio: 4 / 5; border-radius: 11px; }
