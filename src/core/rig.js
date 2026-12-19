@@ -35,6 +35,9 @@ export class CameraRig extends EventTarget {
     this.goalFov = baseFov;
 
     this.flight = null;
+    // «Уменьшение движения» on the device: flights and glides become cuts; a 'cut' event lets the page
+    // hide each one behind the paper veil. The Cinematic drift stays (the visitor starts it on purpose).
+    this.reduceMotion = false;
     this.cine = { t: 0, w: 0, base: null };
     this.walk = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, eye: 1.68, vel: new THREE.Vector3(), move: new THREE.Vector2(), keys: new Set(), glide: null, ground: 0 };
     this.walkReturn = null; // where «Назад» returns to after «Осмотреть»
@@ -98,7 +101,7 @@ export class CameraRig extends EventTarget {
     const outW = swing;
     const rOut = 6.3;
     const lift = swing * Math.max(0, 5.3 - Math.max(fromPos.y, toPos.y)) + Math.min(0.4, dist * 0.03);
-    const dur = duration ?? THREE.MathUtils.clamp(0.95 + Math.abs(da) * 0.18 + dist * 0.015, 1.0, 1.6);
+    const dur = this.cutOr(duration ?? THREE.MathUtils.clamp(0.95 + Math.abs(da) * 0.18 + dist * 0.015, 1.0, 1.6));
 
     this.flight = {
       t: 0, dur, a0, da, r0, r1, y0: fromPos.y, y1: toPos.y, outW, rOut, lift,
@@ -318,7 +321,7 @@ export class CameraRig extends EventTarget {
     const toPos = new THREE.Vector3(pose.pos.x, y1, pose.pos.z);
     const dist = fromPos.distanceTo(toPos);
     const swing = Math.min(1, Math.abs(da) / 0.6) * (Math.hypot(fromPos.x, fromPos.z) > 3 ? 1 : 0);
-    const dur = duration ?? THREE.MathUtils.clamp(0.95 + Math.abs(da) * 0.18 + dist * 0.015, 1.0, 1.6);
+    const dur = this.cutOr(duration ?? THREE.MathUtils.clamp(0.95 + Math.abs(da) * 0.18 + dist * 0.015, 1.0, 1.6));
     this.flight = {
       t: 0, dur, a0, da, r0: Math.hypot(fromPos.x, fromPos.z), r1: Math.hypot(pose.pos.x, pose.pos.z),
       y0: fromPos.y, y1, outW: swing, rOut: 6.3,
@@ -389,7 +392,14 @@ export class CameraRig extends EventTarget {
     const w = this.walk;
     if (this.mode !== 'walk') return;
     w.vel.set(0, 0, 0);
-    w.glide = { t: 0, dur: duration, from: this.currentWalkPose(), to: pose };
+    w.glide = { t: 0, dur: this.cutOr(duration), from: this.currentWalkPose(), to: pose };
+  }
+
+  /** The duration of a camera move, or (with reduced motion) a cut the page covers with its veil. */
+  cutOr(duration) {
+    if (!this.reduceMotion) return duration;
+    this.dispatchEvent(new Event('cut'));
+    return 1e-3;
   }
 
   enterWalk(pose = null) {

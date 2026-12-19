@@ -27,9 +27,10 @@ export class Collection {
    * @param {() => (string|null)[]} o.getAssignment place index -> look id
    * @param {(place:number, lookId:string) => void} o.onAssign
    * @param {() => void} o.onReset
+   * @param {() => void} [o.onToggle] after the sheet opens or closes
    */
-  constructor({ looks, placeCount, getAssignment, onAssign, onReset }) {
-    Object.assign(this, { looks, placeCount, getAssignment, onAssign, onReset });
+  constructor({ looks, placeCount, getAssignment, onAssign, onReset, onToggle }) {
+    Object.assign(this, { looks, placeCount, getAssignment, onAssign, onReset, onToggle });
     this.el = document.getElementById('collection');
     this.grid = document.getElementById('col-grid');
     this.chips = document.getElementById('col-places');
@@ -79,14 +80,29 @@ export class Collection {
     this.selected = Math.max(0, Math.min(this.placeCount - 1, place));
     this.render();
     this.el.hidden = false;
-    requestAnimationFrame(() => this.el.classList.add('is-open'));
+    // opened from the keyboard (its focus ring is showing): focus goes into the sheet, on «Закрыть».
+    // After a tap it stays put, so a phone never shows a ring on «×»
+    this.opener = document.activeElement;
+    let fromKeyboard = false;
+    try { fromKeyboard = !!this.opener?.matches(':focus-visible'); } catch { /* no :focus-visible: leave focus alone */ }
+    requestAnimationFrame(() => {
+      this.el.classList.add('is-open');
+      if (fromKeyboard) this.el.querySelector('.sheet__close').focus({ preventScroll: true });
+    });
     this.isOpen = true;
+    this.onToggle?.();
   }
 
   close() {
     this.el.classList.remove('is-open');
     this.isOpen = false;
+    // focus left inside a hidden sheet would be lost: hand it back to what opened the sheet
+    if (this.el.contains(document.activeElement)) {
+      const back = this.opener?.isConnected && this.opener !== document.body ? this.opener : document.querySelector('[data-mode="collection"]');
+      back?.focus({ preventScroll: true });
+    }
     setTimeout(() => { if (!this.isOpen) this.el.hidden = true; }, 380);
+    this.onToggle?.();
   }
 
   toggle(place) { if (this.isOpen) this.close(); else this.open(place); }
@@ -95,7 +111,10 @@ export class Collection {
     const asg = this.getAssignment();
     [...this.chips.children].forEach((b, i) => {
       b.classList.toggle('is-active', i === this.selected);
-      b.title = asg[i] ? this.looks.find((l) => l.id === asg[i])?.name : 'Свободно';
+      const name = asg[i] ? this.looks.find((l) => l.id === asg[i])?.name : null;
+      b.title = name ?? 'Свободно';
+      b.setAttribute('aria-label', `Место ${i + 1}: ${name ?? 'свободно'}`);
+      b.setAttribute('aria-pressed', String(i === this.selected));
     });
     for (const t of this.tiles) {
       const at = asg.indexOf(t.look.id);

@@ -24,7 +24,7 @@
 
     <div id="ui" class="ui" hidden>
       <!-- walking on a touch screen: a touch anywhere in the left part brings the stick under the thumb -->
-      <div class="joyzone" id="joyzone" hidden><div class="joy" id="joy"><div class="joy__base"><div class="joy__knob"></div></div></div></div>
+      <div class="joyzone" id="joyzone" hidden aria-hidden="true"><div class="joy" id="joy"><div class="joy__base"><div class="joy__knob"></div></div></div></div>
       <header class="brand">
         <div class="brand__eyebrow" id="brand-eyebrow">Личная коллекция</div>
         <h1 class="brand__title" id="brand-title">Гардероб</h1>
@@ -40,12 +40,12 @@
       <div class="hint" id="hint"></div>
       <button class="action" id="action" type="button"></button>
 
-      <nav class="dock" id="dock">
+      <nav class="dock" id="dock" aria-label="Навигация по залу">
         <div class="dock__views" id="views"></div>
         <div class="dock__modes" id="modes">
-          <button data-mode="collection" title="Все образы: поставить любой на любое место">Коллекция</button>
-          <button data-mode="cinematic" title="Cinematic: камера сама облетает">Cinematic</button>
-          <button data-mode="walk" title="Прогулка от первого лица">Прогулка</button>
+          <button data-mode="collection" title="Все образы: поставить любой на любое место" aria-controls="collection" aria-expanded="false">Коллекция</button>
+          <button data-mode="cinematic" title="Cinematic: камера сама облетает" aria-pressed="false">Cinematic</button>
+          <button data-mode="walk" title="Прогулка от первого лица" aria-pressed="false">Прогулка</button>
         </div>
       </nav>
 
@@ -57,7 +57,7 @@
           </div>
           <button class="sheet__close" aria-label="Закрыть">&times;</button>
         </header>
-        <div class="sheet__places"><span>Место</span><div class="chips" id="col-places"></div></div>
+        <div class="sheet__places"><span id="col-places-label">Место</span><div class="chips" id="col-places" role="group" aria-labelledby="col-places-label"></div></div>
         <div class="sheet__grid" id="col-grid"></div>
         <footer class="sheet__foot"><button id="col-reset">Сбросить расстановку</button></footer>
       </section>

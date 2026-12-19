@@ -164,7 +164,7 @@ function applyAssignment({ scans = true } = {}) {
   });
   if (scans) app.scans.prune(new Set(app.assignment.filter(Boolean)));
   app.shadowDirty = true;
-  document.querySelectorAll('#views button.num').forEach((b) => { b.title = placeLabel(Number(b.dataset.view.split('-')[1])); });
+  document.querySelectorAll('#views button.num').forEach((b) => labelPlace(b, Number(b.dataset.view.split('-')[1])));
   app.collection?.render();
   updateCount();
 }
@@ -191,6 +191,13 @@ function assign(placeIndex, lookId) {
 function placeLabel(i) {
   const look = lookById(app.assignment[i]);
   return look ? look.name : 'Свободное место';
+}
+
+/** A dock number shows only «5»: screen readers get «Место 5: Образ 5» (the title is not reliably read). */
+function labelPlace(b, i) {
+  const look = lookById(app.assignment[i]);
+  b.title = placeLabel(i);
+  b.setAttribute('aria-label', `Место ${i + 1}: ${look ? look.name : 'свободно'}`);
 }
 
 function placeHint(i) {
@@ -226,6 +233,16 @@ function setupRig() {
     hallRadius: HALL.WALK_R,
   });
   app.rig = rig;
+  // iPhone «Уменьшение движения»: camera moves become cuts behind the veil (followed live if it changes)
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const followMotion = () => { rig.reduceMotion = reduceMotion.matches || params.has('reducemotion'); };
+  reduceMotion.addEventListener?.('change', followMotion);
+  followMotion();
+  rig.addEventListener('cut', () => {
+    const veil = $('veil');
+    veil.classList.add('is-cut'); // opaque at once, then fades off the new view
+    requestAnimationFrame(() => requestAnimationFrame(() => veil.classList.remove('is-cut')));
+  });
 
   const cam = params.get('cam');
   if (cam) {
@@ -253,6 +270,8 @@ function buildUI() {
   const cfg = app.config;
   $('brand-title').textContent = cfg.title;
   $('brand-sub').textContent = cfg.subtitle;
+  renderer.domElement.setAttribute('role', 'img');
+  renderer.domElement.setAttribute('aria-label', `${cfg.title}: 3D-зал с образами`);
   updateCount();
 
   const views = $('views');
@@ -270,7 +289,7 @@ function buildUI() {
   mk('deck', 'Площадка', 'Площадка');
   const sep = document.createElement('span'); sep.className = 'sep'; views.appendChild(sep);
   // a number takes the visitor (on foot) to a step in front of that look; «Осмотреть» is then one tap away
-  for (let i = 0; i < app.places.length; i++) mk(`podium-${i}`, String(i + 1), placeLabel(i), 'num', () => approach(i));
+  for (let i = 0; i < app.places.length; i++) labelPlace(mk(`podium-${i}`, String(i + 1), placeLabel(i), 'num', () => approach(i)), i);
   // on a narrow phone the row may not fit: first tighten it a step or two (every place stays in view
   // at 375-390 px with 8 places); only past that scroll it, fading the edge that has more behind it
   const over = () => views.scrollWidth > views.clientWidth + 1;
@@ -294,6 +313,7 @@ function buildUI() {
     getAssignment: () => app.assignment,
     onAssign: assign,
     onReset: () => { clearAssignment(); app.assignment = [...cfg.defaultAssignment]; applyAssignment(); },
+    onToggle: () => syncUI(), // closed by ×, Escape or a tile: the dock's «Коллекция» lets go too
   });
 
   document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => {
@@ -400,11 +420,20 @@ function revealInDock(button) {
 
 function syncUI() {
   const rig = app.rig;
-  document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('is-active', b.dataset.view === rig.view));
+  document.querySelectorAll('#views button').forEach((b) => {
+    const on = b.dataset.view === rig.view;
+    b.classList.toggle('is-active', on);
+    if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+  });
   revealInDock(document.querySelector('#views button.is-active'));
-  document.querySelector('[data-mode="cinematic"]').classList.toggle('is-active', rig.cinematic || !!rig.pendingCinematic);
-  document.querySelector('[data-mode="walk"]').classList.toggle('is-active', rig.view === 'walk');
-  document.querySelector('[data-mode="collection"]').classList.toggle('is-active', !!app.collection?.isOpen);
+  const state = (mode, on, attr = 'aria-pressed') => {
+    const b = document.querySelector(`[data-mode="${mode}"]`);
+    b.classList.toggle('is-active', on);
+    b.setAttribute(attr, String(on));
+  };
+  state('cinematic', rig.cinematic || !!rig.pendingCinematic);
+  state('walk', rig.view === 'walk');
+  state('collection', !!app.collection?.isOpen, 'aria-expanded');
 }
 
 let hintTimer = 0;
@@ -541,7 +570,7 @@ function updateAction() {
   app.action = next;
   const el = $('action');
   if (next?.kind === 'inspect') el.innerHTML = `Осмотреть <small>${placeLabel(next.i)}</small>`;
-  else if (next?.kind === 'back') el.innerHTML = '<i>←</i> Назад';
+  else if (next?.kind === 'back') el.innerHTML = '<i aria-hidden="true">←</i> Назад';
   el.classList.toggle('is-on', !!next);
   document.querySelectorAll('#views button.num').forEach((b, i) => b.classList.toggle('is-near', next?.kind === 'inspect' && next.i === i));
   revealInDock(document.querySelector('#views button.num.is-near'));

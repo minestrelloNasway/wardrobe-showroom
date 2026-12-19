@@ -15,7 +15,8 @@ export class Input {
     window.addEventListener('pointercancel', (e) => this.up(e, true));
     dom.addEventListener('wheel', (e) => { e.preventDefault(); onInteract?.('wheel'); onWheel?.(e.deltaY); }, { passive: false });
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
-    window.addEventListener('keydown', (e) => { if (e.target.closest?.('button')) return; onKey?.(e, true); });
+    // with focus on a button, its own keys (Enter, Space) stay with the button; Escape still closes or goes back
+    window.addEventListener('keydown', (e) => { if (e.target.closest?.('button') && e.code !== 'Escape') return; onKey?.(e, true); });
     window.addEventListener('keyup', (e) => onKey?.(e, false));
   }
 
