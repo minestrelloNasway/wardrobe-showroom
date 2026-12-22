@@ -33,7 +33,7 @@ const DESKTOP = {
     label: 'Авто', baked: false,
     walk: { dpr: 2, ao: AO_LIGHT, blur: 0 },
     inspect: { dpr: 3, ao: AO_FINE, blur: 1 },
-    shadow: 2048, shadowSpacing: 1.3, tex4k: false,
+    shadow: 2048, tex4k: false,
     // cheapest loss first: AO samples, then resolution, down to 1.75x on foot and 2x at a look
     ladder: [
       {},
@@ -47,13 +47,13 @@ const DESKTOP = {
     label: 'Обычное', baked: true,
     walk: { dpr: 2, ao: null, blur: 0 },
     inspect: { dpr: 2, ao: AO_LIGHT, blur: 1 },
-    shadow: 2048, shadowSpacing: 1.3, tex4k: false,
+    shadow: 2048, tex4k: false,
   },
   ultra: {
     label: 'Ultra', baked: false,
     walk: { dpr: 3, ao: AO_FULL, blur: 0 },
     inspect: { dpr: 3, ao: AO_FULL, blur: 1 },
-    shadow: 4096, shadowSpacing: 2.2, tex4k: true,
+    shadow: 4096, tex4k: true,
   },
 };
 
@@ -150,7 +150,7 @@ export class QualityManager {
     if (this.targetDpr() < this.dpr && this.ctx === 'walk') this.updateDpr(false);
   }
 
-  /** Baked or live light, shadow map size, shadow filter spacing, 4K textures: only on a manual change. */
+  /** Baked or live light, shadow map size, 4K textures: only on a manual change. */
   applyStatic() {
     const P = this.profile;
     this.light?.setBaked(P.baked);
@@ -163,7 +163,6 @@ export class QualityManager {
         s.map = null;
         this.renderer.shadowMap.needsUpdate = true;
       }
-      s.radius = P.shadowSpacing;
     }
     this.setHiTex(P.tex4k);
   }

@@ -34,7 +34,7 @@ export function setupLighting(scene) {
   s.camera.near = 8; s.camera.far = 40;
   s.bias = -0.0004;
   s.normalBias = 0.05; // curved figures (mannequins, trunks) showed speckled self-shadow acne at 0.03
-  s.radius = 1.3; // grid tap spacing in texels (set per quality preset in main.js)
+  s.radius = 1.3; // tap spacing in texels where the ground's sun is baked (staticLight.js); the live filter sets its own
   // layer 0 plus a spare bit, so the shadow pass uses these layers (not the camera's) and skips UPPER_LAYER
   s.camera.layers.set(0);
   s.camera.layers.enable(31);
@@ -81,21 +81,31 @@ float sunShadow( sampler2DShadow map, vec2 size, float intensity, float bias, fl
 	coord.xyz /= coord.w;
 	coord.z += bias;
 	if ( coord.x < 0.0 || coord.x > 1.0 || coord.y < 0.0 || coord.y > 1.0 || coord.z > 1.0 ) return 1.0;
-	vec2 t = spacing / size;
+	// a tent five texels wide out of 9 filtered taps, each placed by where the point falls inside its texel
+	// (after I. Castano's PCF for The Witness). Taps a fixed way apart, two texels in Ultra, left gaps
+	// between them, and the shadow map's own grid showed on the floor
+	vec2 uv = coord.xy * size + 0.5, b = floor( uv ), f = uv - b;
+	b = ( b - 0.5 ) / size;
+	vec3 uw = vec3( 4.0 - 3.0 * f.x, 7.0, 1.0 + 3.0 * f.x ), vw = vec3( 4.0 - 3.0 * f.y, 7.0, 1.0 + 3.0 * f.y );
+	vec3 u = vec3( ( 3.0 - 2.0 * f.x ) / uw.x - 2.0, ( 3.0 + f.x ) / 7.0, f.x / uw.z + 2.0 ) / size.x;
+	vec3 v = vec3( ( 3.0 - 2.0 * f.y ) / vw.x - 2.0, ( 3.0 + f.y ) / 7.0, f.y / vw.z + 2.0 ) / size.y;
 	float s = 0.0;
-	for ( int y = -1; y <= 1; y ++ ) {
-		for ( int x = -1; x <= 1; x ++ ) {
-			s += texture( map, vec3( coord.xy + vec2( float( x ), float( y ) ) * t, coord.z ) );
+	for ( int y = 0; y < 3; y ++ ) {
+		for ( int x = 0; x < 3; x ++ ) {
+			s += uw[ x ] * vw[ y ] * texture( map, vec3( b + vec2( u[ x ], v[ y ] ), coord.z ) );
 		}
 	}
-	return mix( 1.0, s / 9.0, intensity );
+	return mix( 1.0, s / 144.0, intensity );
 }
 #endif
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 1 && defined( SHADOWMAP_TYPE_PCF )
 float upperShadow( sampler2DShadow map, vec2 size, float intensity, float bias, float spacing, vec4 coord ) {
 	coord.xyz /= coord.w;
 	coord.z += bias;
-	if ( coord.x < 0.0 || coord.x > 1.0 || coord.y < 0.0 || coord.y > 1.0 || coord.z > 1.0 ) return 1.0;
+	// beside the map there is only what lies under the ceiling (the top of the walls, the passages): the sun
+	// never gets there, and calling it lit cut a hard triangle of light into the white wall
+	if ( coord.x < 0.0 || coord.x > 1.0 || coord.y < 0.0 || coord.y > 1.0 ) return 0.0;
+	if ( coord.z > 1.0 ) return 1.0;
 	vec2 t = spacing / size;
 	float s = 0.0;
 	for ( int y = 0; y < 4; y ++ ) {

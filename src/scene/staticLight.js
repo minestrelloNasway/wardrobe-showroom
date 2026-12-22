@@ -71,16 +71,20 @@ float inMask( vec2 p ) { return step( 0.0, min( min( p.x, p.y ), min( 1.0 - p.x,
 /** How much sun arrives here, from the baked masks. */
 float bakedSun( sampler2DShadow sunMap, vec2 sunSize, float sunBias, float sunSpacing, vec3 c0, vec3 c1 ) {
 	// under the structure its shade does not depend on the height: one lookup
-	float shade = mix( 1.0, textureLod( uUpperMask, c1.xy, 0.0 ).r, inMask( c1.xy ) );
+	// (and there is no sun beside the map, see upperShadow in lighting.js)
+	float shade = textureLod( uUpperMask, c1.xy, 0.0 ).r * inMask( c1.xy );
 	if ( shade < 0.004 ) return 0.0;
 	#ifdef STATIC_GROUND
 	return shade * mix( 1.0, textureLod( uGroundMask, c0.xy, 0.0 ).r, inMask( c0.xy ) );
 	#else
 	if ( inMask( c0.xy ) < 0.5 || c0.z > 1.0 ) return shade;
-	vec2 t = 0.75 * sunSpacing / sunSize;
+	// the small sibling of the live filter: a tent three texels wide out of 4 taps
+	vec2 uv = c0.xy * sunSize + 0.5, b = floor( uv ), f = uv - b;
+	b = ( b - 0.5 ) / sunSize;
+	vec2 w0 = 3.0 - 2.0 * f, w1 = 1.0 + 2.0 * f, t0 = b + ( ( 2.0 - f ) / w0 - 1.0 ) / sunSize, t1 = b + ( f / w1 + 1.0 ) / sunSize;
 	float z = c0.z + sunBias;
-	return shade * 0.25 * ( textureLod( sunMap, vec3( c0.xy + vec2( -t.x, -t.y ), z ), 0.0 ) + textureLod( sunMap, vec3( c0.xy + vec2( t.x, -t.y ), z ), 0.0 )
-		+ textureLod( sunMap, vec3( c0.xy + vec2( -t.x, t.y ), z ), 0.0 ) + textureLod( sunMap, vec3( c0.xy + t, z ), 0.0 ) );
+	return shade * ( w0.x * w0.y * textureLod( sunMap, vec3( t0, z ), 0.0 ) + w1.x * w0.y * textureLod( sunMap, vec3( t1.x, t0.y, z ), 0.0 )
+		+ w0.x * w1.y * textureLod( sunMap, vec3( t0.x, t1.y, z ), 0.0 ) + w1.x * w1.y * textureLod( sunMap, vec3( t1, z ), 0.0 ) ) / 16.0;
 	#endif
 }
 #endif
