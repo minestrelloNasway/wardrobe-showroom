@@ -368,8 +368,8 @@ function buildUI() {
     else hint('');
   });
   rig.addEventListener('arrive', syncUI);
-  rig.addEventListener('walkstart', () => { if (isTouch) { joyzone.hidden = false; stick.rest(); } syncUI(); });
-  rig.addEventListener('walkend', () => { joyzone.hidden = true; rig.walk.move.set(0, 0); syncUI(); });
+  rig.addEventListener('walkstart', () => { joyzone.hidden = !isTouch; syncUI(); });
+  rig.addEventListener('walkend', () => { joyzone.hidden = true; stick.release(); syncUI(); });
   rig.addEventListener('cinematic', () => { syncUI(); setIdle(false); });
   rig.addEventListener('cinematicend', () => { syncUI(); setIdle(false); });
 

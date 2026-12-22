@@ -147,24 +147,18 @@ html, body {
 .sheet__foot { padding: 8px 20px 16px; border-top: 1px solid var(--line); }
 .sheet__foot button { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-soft); padding: 8px 0; }
 
-/* ---------- joystick (walk mode on touch) ---------- */
-/* ---------- walking: floating stick, matte paper like the dock: flat fill, hairline, no highlight ---------- */
+/* ---------- walking: the stick under the thumb, sheer matte paper; no backdrop blur (it is redrawn over a moving picture) ---------- */
 .joyzone { position: absolute; left: 0; top: 0; bottom: 0; width: 46%; touch-action: none; }
 .joyzone[hidden] { display: none; }
 .joy {
-  position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; pointer-events: none;
-  opacity: 0.42; transform: scale(0.9); transition: opacity 0.3s ease, transform 0.3s ease, left 0.35s ease, top 0.35s ease;
+  position: absolute; left: -62px; top: -62px; width: 124px; height: 124px; pointer-events: none;
+  opacity: 0; transition: opacity 0.18s ease;
 }
-.joy.is-on { opacity: 1; transform: none; transition: opacity 0.15s ease, transform 0.15s ease; }
-.joy__base {
-  position: absolute; inset: 0; border-radius: 50%;
-  background: var(--paper); border: 1px solid var(--line);
-  backdrop-filter: blur(16px) saturate(1.25); -webkit-backdrop-filter: blur(16px) saturate(1.25);
-}
+.joy.is-on { opacity: 1; transition-duration: 0.08s; }
+.joy__base { position: absolute; inset: 0; border-radius: 50%; background: rgba(250, 246, 240, 0.45); border: 1px solid var(--line); }
 .joy__knob {
   position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%;
-  background: #f5f0e8; border: 1px solid var(--line);
-  box-shadow: 0 3px 10px rgba(60, 45, 30, 0.14);
+  background: rgba(250, 246, 240, 0.45); border: 1px solid rgba(60, 48, 36, 0.2);
 }
 
 /* ---------- «Осмотреть» / «Назад» ---------- */
@@ -324,7 +318,6 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .ui.is-idle .dock { transform: translateX(-50%); }
   .sheet, .sheet.is-open { transform: none !important; }
   .ui > .action, .ui > .action.is-on { transform: translateX(-50%); }
-  .joy, .joy.is-on { transform: none; transition: opacity 0.15s ease; }
   .tile:hover .tile__img { transform: none; }
   .loader__bar span { transition: none; }
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 const TAU = Math.PI * 2;
+const WALK_SPEED = 2.2; // m/s with the stick at its rim (or a key held); Shift hurries
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10); // zero velocity & acceleration at both ends
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
@@ -466,7 +467,7 @@ export class CameraRig extends EventTarget {
     if (w.keys.has('KeyD') || w.keys.has('ArrowRight')) mx += 1;
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
-    const speed = w.keys.has('ShiftLeft') || w.keys.has('ShiftRight') ? 2.4 : 1.4;
+    const speed = w.keys.has('ShiftLeft') || w.keys.has('ShiftRight') ? WALK_SPEED * 1.45 : WALK_SPEED;
     const fwd = new THREE.Vector3(-Math.sin(w.yaw), 0, -Math.cos(w.yaw));
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const want = fwd.multiplyScalar(mz * speed).addScaledVector(right, mx * speed);

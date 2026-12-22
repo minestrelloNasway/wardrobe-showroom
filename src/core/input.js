@@ -1,7 +1,7 @@
 /**
  * Pointer / touch / wheel / keyboard input for the canvas. Translates gestures into rig calls:
  * one-finger drag (orbit, podium turn, or look in walk mode), pinch & wheel (zoom), taps
- * (pick a podium) and a fixed virtual joystick for walking on touch screens.
+ * (pick a podium). Below: the virtual stick for walking on touch screens.
  */
 export class Input {
   constructor(dom, { onDrag, onPinch, onWheel, onTap, onInteract, onKey }) {
@@ -59,13 +59,13 @@ export class Input {
 }
 
 /**
- * Floating thumbstick for walking on touch screens. A touch anywhere in its zone (the left part
- * of the screen) brings the stick under the thumb; it follows the thumb if it slides past the rim
- * and returns to a faint resting place when released. onMove(x, y): x right, y forward, [-1, 1].
+ * Floating thumbstick for walking on touch screens. A touch anywhere in its zone (the left part of
+ * the screen) puts the stick under the thumb; its base then stays there however far the thumb goes
+ * (past the rim it is simply full speed in that direction), and it is gone when the thumb lifts.
+ * onMove(x, y): x right, y forward, [-1, 1].
  */
 export class FloatingStick {
   constructor(zone, el, onMove) {
-    this.zone = zone;
     this.el = el;
     this.knob = el.querySelector('.joy__knob');
     this.onMove = onMove;
@@ -76,57 +76,34 @@ export class FloatingStick {
       e.preventDefault();
       this.id = e.pointerId;
       zone.setPointerCapture?.(e.pointerId);
+      const r = zone.getBoundingClientRect(); // read once a touch: nothing is laid out again while it moves
       this.cx = e.clientX; this.cy = e.clientY;
-      this.place(this.cx, this.cy);
+      el.style.transform = `translate(${this.cx - r.left}px, ${this.cy - r.top}px)`;
       el.classList.add('is-on');
       this.set(e);
     });
     zone.addEventListener('pointermove', (e) => { if (e.pointerId === this.id) this.set(e); });
-    const end = (e) => {
-      if (e.pointerId !== this.id) return;
-      this.id = null;
-      this.knob.style.transform = '';
-      el.classList.remove('is-on');
-      this.rest();
-      onMove(0, 0);
-    };
+    const end = (e) => { if (e.pointerId === this.id) this.release(); };
     zone.addEventListener('pointerup', end);
     zone.addEventListener('pointercancel', end);
-    window.addEventListener('resize', () => { if (this.id === null) this.rest(); });
-    this.rest();
   }
 
-  place(x, y) {
-    const r = this.zone.getBoundingClientRect();
-    this.el.style.left = `${x - r.left}px`;
-    this.el.style.top = `${y - r.top}px`;
-  }
-
-  /** Resting place: above the dock, a thumb's reach from the left edge. */
-  rest() {
-    const r = this.zone.getBoundingClientRect();
-    const dock = document.getElementById('dock')?.getBoundingClientRect();
-    const bottom = dock ? dock.top : r.bottom - 90;
-    this.place(r.left + 30 + this.R, Math.min(bottom - 26 - this.R, r.bottom - 120));
+  /** The thumb lifted, or the walk ended under it. */
+  release() {
+    this.id = null;
+    this.el.classList.remove('is-on');
+    this.onMove(0, 0);
   }
 
   set(e) {
     const R = this.R;
     let x = (e.clientX - this.cx) / R, y = (e.clientY - this.cy) / R;
-    const l = Math.hypot(x, y);
-    if (l > 1.15) {
-      // the thumb slid past the rim: drag the stick along instead of saturating
-      const k = (l - 1.15) / l;
-      this.cx += (e.clientX - this.cx) * k; this.cy += (e.clientY - this.cy) * k;
-      this.place(this.cx, this.cy);
-      x = (e.clientX - this.cx) / R; y = (e.clientY - this.cy) / R;
-    }
     const L = Math.hypot(x, y);
     if (L > 1) { x /= L; y /= L; }
     this.knob.style.transform = `translate(${x * R * 0.62}px, ${y * R * 0.62}px)`;
-    // small dead zone, then a soft response curve for fine control
+    // a small dead zone, then a curve that stays slow for a light tilt and opens up towards the rim
     const m = Math.max(0, Math.min(1, (Math.min(L, 1) - 0.08) / 0.92));
-    const k = L > 0 ? (m * m * 0.4 + m * 0.6) / Math.min(L, 1) : 0;
+    const k = L > 0 ? (m * m * 0.65 + m * 0.35) / Math.min(L, 1) : 0;
     this.onMove(x * k, -y * k);
   }
 }
