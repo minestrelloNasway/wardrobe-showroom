@@ -259,17 +259,16 @@ function setupRig() {
   buildUI();
 }
 
-/** «8 в зале · 10 в коллекции»: what stands in the hall now, and everything there is. */
+/** «8 в зале, 10 в коллекции»: what stands in the hall now, and everything there is. */
 function updateCount() {
   const placed = app.assignment.filter(Boolean).length, total = app.config.looks.length;
-  $('brand-count').textContent = placed === total ? plural(total, 'образ', 'образа', 'образов') : `${placed} в зале · ${total} в коллекции`;
+  $('brand-count').textContent = placed === total ? plural(total, 'образ', 'образа', 'образов') : `${placed} в зале, ${total} в коллекции`;
 }
 
 function buildUI() {
   const rig = app.rig;
   const cfg = app.config;
   $('brand-title').textContent = cfg.title;
-  $('brand-sub').textContent = cfg.subtitle;
   renderer.domElement.setAttribute('role', 'img');
   renderer.domElement.setAttribute('aria-label', `${cfg.title}: 3D-зал с образами`);
   updateCount();

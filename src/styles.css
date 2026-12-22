@@ -56,8 +56,7 @@ html, body {
 }
 .brand__eyebrow { font-size: 11px; letter-spacing: 0.3em; text-transform: uppercase; color: var(--ink-soft); }
 .brand__title { margin: 4px 0 6px; font-family: var(--serif); font-weight: 600; font-size: clamp(40px, 5.4vw, 72px); line-height: 0.95; letter-spacing: 0.005em; }
-.brand__meta { display: flex; align-items: center; gap: 10px; font-size: 11px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--ink-soft); }
-.brand__meta i { width: 34px; height: 1px; background: currentColor; opacity: 0.6; }
+.brand__meta { font-size: 13px; letter-spacing: 0.02em; color: var(--ink-soft); font-variant-numeric: lining-nums; }
 
 .quality {
   position: absolute; right: max(20px, env(safe-area-inset-right)); top: calc(22px + var(--safe-t));
@@ -221,7 +220,6 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .brand { left: 20px; top: calc(16px + var(--safe-t)); }
   .brand__title { font-size: 40px; }
   .brand__eyebrow { font-size: 11px; letter-spacing: 0.26em; }
-  .brand__meta { font-size: 11px; letter-spacing: 0.16em; }
   .quality { right: 14px; top: calc(16px + var(--safe-t)); }
   .quality button { padding: 6px 10px; font-size: 11px; }
   .sheet { left: 12px; right: 12px; width: auto; top: auto; bottom: calc(12px + var(--safe-b)); max-height: 74vh; transform: translateY(18px); border-radius: 24px; }
@@ -238,8 +236,7 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .brand { left: max(16px, env(safe-area-inset-left)); top: calc(10px + var(--safe-t)); }
   .brand__eyebrow { display: none; }
   .brand__title { font-size: 26px; margin: 0 0 4px; }
-  .brand__meta { font-size: 11px; letter-spacing: 0.14em; gap: 7px; }
-  .brand__meta i { width: 16px; }
+  .brand__meta { font-size: 12px; }
   .brand::before { left: -56px; top: -36px; right: -64px; bottom: -30px; }
   .quality { right: max(12px, env(safe-area-inset-right)); top: calc(10px + var(--safe-t)); padding: 2px; }
   .quality button { padding: 5px 10px; font-size: 11px; }

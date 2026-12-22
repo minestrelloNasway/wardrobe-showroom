@@ -3,7 +3,7 @@ import { DEFAULT_PLACES, MAX_PLACES, resolvePlace } from '../scene/layout.js';
 import { resolveStyle } from '../scene/styles.js';
 
 /**
- * config.json -> { title, subtitle, season, places[], looks[] }.
+ * config.json -> { title, season, places[], looks[] }.
  *
  * places: where figures stand in the hall (at most MAX_PLACES); each may name the look it shows.
  * looks:  the whole collection; any look can be put on any place from the «Коллекция» panel.
@@ -76,7 +76,7 @@ export function normalizeConfig(raw) {
     followLight: num(sc.followLight, 0.5, 0, 1), // how much scans follow the hall's light (0 = as shot)
   };
 
-  const cfg = { title: raw.title || 'Гардероб', subtitle: raw.subtitle || 'Шоурум', season, places, looks, scans };
+  const cfg = { title: raw.title || 'Гардероб', season, places, looks, scans };
   cfg.defaultAssignment = defaultAssignment(cfg);
   return cfg;
 }

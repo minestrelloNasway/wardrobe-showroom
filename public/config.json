@@ -1,6 +1,5 @@
 {
   "title": "Гардероб",
-  "subtitle": "Шоурум",
   "season": "summer",
   "places": [
     {"angle": 50, "distance": 10.8, "facing": 296, "look": "look-1"},
