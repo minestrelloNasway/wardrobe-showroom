@@ -111,11 +111,14 @@ ${C.opaque_fragment}`;
 			float sun = 1.0;
 			if ( receiveShadow ) {
 				vec4 c0 = vDirectionalShadowCoord[ 0 ], c1 = vDirectionalShadowCoord[ 1 ];
-				if ( uBaked > 0.5 && vStaticPos.y < ${UPPER_Y.toFixed(1)} ) {
+				bool below = vStaticPos.y < ${UPPER_Y.toFixed(1)};
+				if ( uBaked > 0.5 && below ) {
 					sun = bakedSun( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, c0.xyz, c1.xyz );
 				} else {
-					sun = upperShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, c1 );
-					if ( uBaked < 0.5 ) sun *= sunShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, c0 );
+					// the structure's shade never moves: its mask, one lookup for sixteen, serves the live light too
+					if ( below ) sun = textureLod( uUpperMask, c1.xy, 0.0 ).r * inMask( c1.xy );
+					else sun = upperShadow( directionalShadowMap[ 1 ], directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowIntensity, directionalLightShadows[ 1 ].shadowBias, directionalLightShadows[ 1 ].shadowRadius, c1 );
+					if ( uBaked < 0.5 && sun > 0.0 ) sun *= sunShadow( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize, directionalLightShadows[ 0 ].shadowIntensity, directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, c0 );
 				}
 			}
 			if ( sun > 0.0 ) {
