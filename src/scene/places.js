@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { staticUniforms } from './staticLight.js';
 import { Batch, planarUVxz } from './geo.js';
 import { patchShader, addMacroVariation } from './materials.js';
 import { loadGLTF, pbrSet } from '../core/assets.js';
@@ -60,20 +61,21 @@ export function withPlaceAccent(material) {
 
 /**
  * Soft contact shadow: a multiply-blended decal (ellipse or rounded rectangle) that darkens what is
- * under it towards the centre. Cheap grounding where AO alone is too faint.
+ * under it towards the centre. Cheap grounding where AO alone is too faint; a little stronger while
+ * the screen-space AO is off (uOccAmount), since it then grounds the figure by itself.
  */
 export function contactShadow(w, d, { strength = 0.5, round = 1, falloff = 1.0 } = {}) {
   const g = new THREE.PlaneGeometry(w, d);
   g.rotateX(-Math.PI / 2);
   const m = new THREE.ShaderMaterial({
-    uniforms: { uStrength: { value: strength }, uRound: { value: round }, uFall: { value: falloff } },
+    uniforms: { uStrength: { value: strength }, uRound: { value: round }, uFall: { value: falloff }, uOccAmount: staticUniforms.uOccAmount },
     vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform float uStrength; uniform float uRound; uniform float uFall; varying vec2 vUv;
+    fragmentShader: `uniform float uOccAmount; uniform float uStrength; uniform float uRound; uniform float uFall; varying vec2 vUv;
       void main(){
         vec2 p = abs(vUv * 2.0 - 1.0);
         float e = mix(max(p.x, p.y), length(p), uRound);       // rectangle <-> ellipse
         float a = pow(clamp(1.0 - e, 0.0, 1.0), 1.6 * uFall);
-        gl_FragColor = vec4(vec3(1.0 - uStrength * a), 1.0);
+        gl_FragColor = vec4(vec3(1.0 - uStrength * (1.0 + 0.4 * uOccAmount) * a), 1.0);
       }`,
     transparent: true, depthWrite: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,

@@ -64,19 +64,35 @@ export async function loadGLTF(path) {
   return gltfLoader.loadAsync(typeof mapped === 'string' ? mapped : assetUrl(path));
 }
 
-/** Simple async step tracking on top of LoadingManager so non-network work (shader compile, env bake) shows progress too. */
+/**
+ * One number for the loading screen: files plus the work after them (building, compiling shaders,
+ * baking light, warming the views). Every step and its weight is known from the start, so the bar
+ * never falls back or sits still while a later step is only being announced.
+ */
 export class Progress {
-  constructor(onChange) {
+  constructor(onChange, steps, expectedFiles) {
     this.onChange = onChange;
     this.net = 0; // 0..1
-    this.steps = new Map();
-    manager.onProgress = (_url, loaded, total) => { this.net = total ? loaded / total : 1; this.emit(); };
+    this.shown = 0;
+    this.steps = new Map(Object.entries(steps).map(([k, w]) => [k, { w, v: 0 }]));
+    // called when files are asked for after a quiet moment (the 4K textures of «Ultra»): not done again
+    manager.onStart = () => { this.idle = false; };
+    // files announce themselves in waves: until all of them have, measure against the usual number
+    manager.onProgress = (_url, loaded, total) => { this.net = Math.min(1, loaded / Math.max(total, expectedFiles)); this.idle = loaded >= total; this.emit(); };
   }
-  step(name, weight = 1) { this.steps.set(name, { w: weight, done: false }); this.emit(); return () => { this.steps.get(name).done = true; this.emit(); }; }
-  value() {
-    let w = 3, d = 3 * this.net; // network has weight 3
-    for (const s of this.steps.values()) { w += s.w; if (s.done) d += s.w; }
-    return d / w;
+
+  set(name, v) { this.steps.get(name).v = Math.min(1, v); this.emit(); }
+
+  /** Every announced file has arrived (or failed). Only ask once all of them have been asked for. */
+  filesDone() { if (this.idle) this.net = 1; return !!this.idle; }
+
+  emit() {
+    let w = 3, d = 3 * this.net; // files have weight 3
+    for (const s of this.steps.values()) { w += s.w; d += s.w * s.v; }
+    this.shown = Math.max(this.shown, d / w);
+    this.onChange?.(this.shown);
   }
-  emit() { this.onChange?.(this.value()); }
 }
+
+/** Let the page draw (the loading bar) between two heavy steps. */
+export const breathe = () => new Promise((r) => setTimeout(r, 0));

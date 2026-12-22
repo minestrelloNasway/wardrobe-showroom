@@ -13,9 +13,11 @@ import { loadConfig, loadAssignment, saveAssignment, clearAssignment } from './c
 import { Collection, plural } from './core/collection.js';
 import { CameraRig } from './core/rig.js';
 import { Input, FloatingStick } from './core/input.js';
+import { compileScene, drawEverything, lookAround, gpuDone } from './core/warmup.js';
 import { createMaterials, globalUniforms } from './scene/materials.js';
 import { buildAtrium } from './scene/atrium.js';
-import { setupLighting, loadSky, bakeEnvironment, UPPER_LAYER } from './scene/lighting.js';
+import { setupLighting, loadSky, EnvironmentBake, UPPER_LAYER } from './scene/lighting.js';
+import { StaticLight } from './scene/staticLight.js';
 import { buildShafts } from './scene/shafts.js';
 import { createFoliageMaterials, foliageUniforms } from './scene/foliage.js';
 import { buildPark } from './scene/park.js';
@@ -36,7 +38,7 @@ const progress = new Progress((v) => {
   const p = Math.round(v * 100);
   $('loader-bar').style.width = `${p}%`;
   $('loader-pct').textContent = `${p}%`;
-});
+}, { build: 1, compile: 4, light: 1.5, warm: 2 }, 50);
 
 const renderer = createRenderer(container);
 setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
@@ -54,21 +56,23 @@ camera.layers.enable(UPPER_LAYER); // the ceiling ring, drum and dome frame (kep
 const post = new PostFX(renderer, scene, camera);
 
 const app = {
-  scene, camera, sun: null, places: [], assignment: [], rig: null, config: null, fixedDt: 0, shadowDirty: true, frame: 0,
+  scene, camera, sun: null, places: [], assignment: [], rig: null, config: null, fixedDt: 0, shadowDirty: true, shadowAll: true, frame: 0,
 };
+/** Something that casts a shadow changed: redraw the shadow map, and all of the ground's baked sun after it. */
+const relight = () => { app.shadowDirty = true; app.shadowAll = true; };
 window.__app = app;
 
 // quality: automatic by default; «Обычное» / «Ultra» are a manual priority over it (remembered)
-const quality = new QualityManager({ renderer, post, resize: () => onResize(), isMobile });
+const quality = new QualityManager({ renderer, post, resize: () => onResize() });
 app.quality = quality;
 quality.onChange((key) => {
   document.querySelectorAll('.quality button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === key)));
-  app.shadowDirty = true;
+  relight();
 });
 let savedQuality = null;
 try { savedQuality = localStorage.getItem('quality.v2'); } catch { /* storage off (private mode, sandboxed frame) */ }
 quality.setManual(params.get('q') || (QUALITY[savedQuality] ? savedQuality : 'auto'));
-if (params.has('noao')) post.ao.enabled = false; // debug: compare without ambient occlusion
+if (params.has('noao')) post.noAO = true; // debug: compare without ambient occlusion
 
 // on-screen counter for checking on the phone: triple tap on the title, the H key or ?hud
 const hud = new PerfHud({
@@ -101,10 +105,9 @@ onTripleTap($('brand-title'), () => hud.toggle());
 
 async function init() {
   const configP = loadConfig();
-  const doneBuild = progress.step('build', 2);
   const M = createMaterials();
   loadSky(scene);
-  const { sun, hemi } = setupLighting(scene);
+  const { sun, hemi, upper } = setupLighting(scene);
   app.sun = sun;
   app.M = M;
   scene.add(buildAtrium(M).root);
@@ -121,32 +124,50 @@ async function init() {
   withPlaceAccent(M.oakDeck);
   checkLayout();
   app.scans = new ScanManager(scene, renderer, config.scans);
-  app.scans.onChange = () => { app.shadowDirty = true; };
+  app.scans.onChange = relight;
   app.assignment = loadAssignment(config);
   applyAssignment({ scans: false });
   app.atmosphere = new Atmosphere({ scene, sun, hemi, post });
-  quality.attach({ sun, nearMaterials: [{ mat: M.floor, name: 'travertine4k' }, { mat: M.oakDeck, name: 'oak4k' }] });
-  doneBuild();
-
-  await new Promise((res) => {
-    const check = () => (progress.net >= 1 ? res() : setTimeout(check, 50));
-    check();
-  });
-
-  const doneCompile = progress.step('compile', 2);
+  // the light of a hall that never moves, baked once (see staticLight.js)
+  const light = new StaticLight({ renderer, scene, sun, upper });
+  app.light = light;
+  light.attach({ ground: [[M.floor], [M.oakDeck, M.deckGap, built.materials.rugMat]], shade: [[M.deckReveal, 0.45]] });
+  quality.attach({ sun, light, nearMaterials: [{ mat: M.floor, name: 'travertine4k' }, { mat: M.oakDeck, name: 'oak4k' }] });
+  progress.set('build', 1);
+  while (!progress.filesDone()) await new Promise((r) => setTimeout(r, 50));
   setupRig();
-  await renderer.compileAsync(scene, camera);
-  doneCompile();
 
-  const doneEnv = progress.step('env', 1);
+  // From here on everything is drawn into the picture chain's own buffer: a shader compiled for the
+  // canvas would be a different one, and the whole set would be built twice more on the way.
+  const target = post.composer.inputBuffer;
+  const env = new EnvironmentBake(renderer, scene, { position: new THREE.Vector3(0, 2.4, 0) });
+  env.skyOnly();
+  await compileScene(renderer, scene, camera, target, (v) => progress.set('compile', v * 0.6));
+  renderer.shadowMap.needsUpdate = true; // the first draw below also draws both shadow maps, which the bakes need
+  await drawEverything(renderer, scene, camera, target, (v) => progress.set('compile', 0.6 + v * 0.4));
+
+  // the shadow maps were drawn while most of the hall was hidden: once more, whole
   renderer.shadowMap.needsUpdate = true;
-  renderer.render(scene, camera); // shadows first so the capture sees them
-  bakeEnvironment(renderer, scene, new THREE.Vector3(0, 2.4, 0), { size: 256, bounces: 2 });
+  upper.shadow.needsUpdate = true;
+  renderer.setRenderTarget(target);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  light.bakeAll();
+  light.buildVolume((o) => /^(place|figure)/.test(o.parent?.name || ''));
+  await gpuDone(renderer);
+  progress.set('light', 0.4);
+  for (let b = 0; b < 2; b++) { env.bounce(); await gpuDone(renderer); progress.set('light', 0.4 + 0.3 * (b + 1)); }
+  env.dispose();
   // faint sunbeams from the dome (after the bake: reflections should not hold them)
   app.shafts = buildShafts({ sunDir: sun.position.clone().sub(sun.target.position) });
   if (!params.has('noshafts')) scene.add(app.shafts);
   app.atmosphere.attachShafts(app.shafts);
-  doneEnv();
+
+  // look all the way round once, and run every pass once, while the loading screen still covers it
+  post.warm();
+  await gpuDone(renderer);
+  await lookAround(renderer, camera, () => post.render(0), (v) => progress.set('warm', v));
+  post.motionBlur.reset();
 
   if (params.get('spot')) spotUniforms.uSpotCol.value.forEach((c) => c.multiplyScalar(Number(params.get('spot'))));
   start();
@@ -163,7 +184,7 @@ function applyAssignment({ scans = true } = {}) {
     if (scans) app.scans.show(p, look).catch((e) => console.error(e));
   });
   if (scans) app.scans.prune(new Set(app.assignment.filter(Boolean)));
-  app.shadowDirty = true;
+  relight();
   document.querySelectorAll('#views button.num').forEach((b) => labelPlace(b, Number(b.dataset.view.split('-')[1])));
   app.collection?.render();
   updateCount();
@@ -336,8 +357,9 @@ function buildUI() {
     syncUI();
     const { name, mode } = e.detail;
     const dur = rig.flight?.dur ?? 1.2;
-    // «Осмотреть» gets the best picture; the switch lands mid-flight, where motion blur hides it
-    quality.setContext(mode === 'podium' ? 'inspect' : 'walk', mode === 'podium' ? dur * 0.6 : 0);
+    // «Осмотреть» gets the best picture, once the camera is there; on the way back the lighter one is
+    // set before it moves off (quality.js never changes the resolution under a moving camera)
+    quality.setContext(mode === 'podium' ? 'inspect' : 'walk', mode === 'podium' ? dur : 0);
     app.atmosphere.set(mode === 'podium' ? app.places[Number(name.split('-')[1])].styleKey : 'neutral', dur);
     if (mode === 'podium') placeHint(Number(name.split('-')[1]));
     else if (mode === 'walk' && !app.walkHinted) { app.walkHinted = true; hint(isTouch ? 'Слева — идти · справа — смотреть' : 'WASD — идти · мышь — смотреть', 4200); }
@@ -674,6 +696,17 @@ function updateMoving(dt) {
   if (on !== moving) { moving = on; $('ui').classList.toggle('is-moving', on); }
 }
 
+/** True once the camera has rested for a moment (a head bob or the last of an ease-out still counts as moving). */
+const lastPos = new THREE.Vector3(), lastQuat = new THREE.Quaternion();
+let restFor = 0;
+function cameraStill(dt) {
+  const moved = camera.position.distanceTo(lastPos) + camera.quaternion.angleTo(lastQuat);
+  lastPos.copy(camera.position); lastQuat.copy(camera.quaternion);
+  restFor = moved > 0.02 * Math.max(dt, 1e-3) ? 0 : restFor + dt;
+  return restFor > 0.12;
+}
+
+const turned = new Set(); // places whose figure turned since the last shadow map
 function frame(time) {
   hud.begin(time);
   timer.update(time);
@@ -691,7 +724,7 @@ function frame(time) {
       p.spin += p.spinVel * dt;
     }
     const rot = p.baseRotation + p.spin;
-    if (p.turntable.rotation.y !== rot) { p.turntable.rotation.y = rot; app.shadowDirty = true; }
+    if (p.turntable.rotation.y !== rot) { p.turntable.rotation.y = rot; app.shadowDirty = true; turned.add(p); }
   }
 
   app.atmosphere.update(dt);
@@ -716,13 +749,17 @@ function frame(time) {
   if (app.shadowDirty && (quality.key === 'ultra' || app.frame % 2 === 0)) {
     renderer.shadowMap.needsUpdate = true;
     app.shadowDirty = false;
+    app.light.queue(app.shadowAll ? null : [...turned].map((p) => p.centre));
+    app.shadowAll = false;
+    turned.clear();
   }
   updateAction();
   updateMoving(dt);
   post.render(dt);
+  app.light.flush(); // the ground's baked sun follows the shadow map just drawn
   hud.end(dt);
   // the governor only judges frames where nothing is being rebuilt (not mid-flight, not before the first second)
-  quality.update(dt, { measuring: !app.fixedDt && app.frame > 60 && rig.mode !== 'flight' });
+  quality.update(dt, { measuring: !app.fixedDt && app.frame > 60 && rig.mode !== 'flight', still: cameraStill(dt) });
   if (++app.frame === 4) document.title = 'ready';
 }
 

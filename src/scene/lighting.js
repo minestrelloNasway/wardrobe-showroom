@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { assetUrl } from '../core/assets.js';
+import { assetUrl, manager } from '../core/assets.js';
+import { installStaticLightChunks } from './staticLight.js';
 
 /**
  * The ceiling ring, drum and dome frame live on this layer only (the main camera enables it).
@@ -22,6 +23,7 @@ export const UPPER_LAYER = 6;
  */
 export function setupLighting(scene) {
   installUpperShadowChunk();
+  installStaticLightChunks();
   const sun = new THREE.DirectionalLight(0xfff3e4, 2.6);
   sun.position.set(6.5, 22, 4.5);
   sun.target.position.set(0, 0, 0);
@@ -132,7 +134,8 @@ ${body.replace('\t\tRE_Direct(', '\t\t#if ( UNROLLED_LOOP_INDEX == 0 )\n\t\tdire
 }
 
 export function loadSky(scene) {
-  const tex = new THREE.TextureLoader().load(assetUrl('assets/tex/sky.jpg'));
+  // counted by the loading screen: the hall's light is baked from it
+  const tex = new THREE.TextureLoader(manager).load(assetUrl('assets/tex/sky.jpg'));
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   scene.background = tex;
@@ -143,33 +146,37 @@ export function loadSky(scene) {
 /**
  * Bake a PMREM environment from inside the room. Two bounces: first lit by the sky only,
  * then by the first capture, so shaded areas pick up warm light reflected from stone and wood.
+ *
+ * `skyOnly()` lights the hall with the bare sky at the same size as the final capture: the shaders
+ * carry that size, so what is compiled for the bake is already what the hall runs with.
  */
-export function bakeEnvironment(renderer, scene, position = new THREE.Vector3(0, 2.6, 0), { size = 256, bounces = 2, hide = [] } = {}) {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const prevEnv = scene.environment;
-  if (!scene.environment && scene.background?.isTexture) {
-    scene.environment = pmrem.fromEquirectangular(scene.background).texture;
-    scene.environmentIntensity = 1.0;
+export class EnvironmentBake {
+  constructor(renderer, scene, { position = new THREE.Vector3(0, 2.6, 0), size = 256 } = {}) {
+    Object.assign(this, { renderer, scene });
+    this.pmrem = new THREE.PMREMGenerator(renderer);
+    this.rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
+    this.cam = new THREE.CubeCamera(0.1, 80, this.rt);
+    this.cam.children.forEach((c) => c.layers.enable(UPPER_LAYER));
+    this.cam.position.copy(position);
+    this.envRT = null;
   }
-  const rt = new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: false });
-  const cubeCam = new THREE.CubeCamera(0.1, 80, rt);
-  cubeCam.children.forEach((c) => c.layers.enable(UPPER_LAYER));
-  cubeCam.position.copy(position);
-  const hidden = hide.filter((o) => o.visible);
-  hidden.forEach((o) => (o.visible = false));
-  const prevTone = renderer.toneMapping;
-  renderer.toneMapping = THREE.NoToneMapping;
-  let envRT = null;
-  for (let b = 0; b < bounces; b++) {
-    cubeCam.update(renderer, scene);
-    const next = pmrem.fromCubemap(rt.texture);
-    if (envRT && envRT !== prevEnv) envRT.dispose();
-    envRT = next;
-    scene.environment = envRT.texture;
+
+  capture(scene) {
+    this.cam.update(this.renderer, scene);
+    const next = this.pmrem.fromCubemap(this.rt.texture);
+    this.envRT?.dispose();
+    this.envRT = next;
+    this.scene.environment = next.texture;
   }
-  renderer.toneMapping = prevTone;
-  hidden.forEach((o) => (o.visible = true));
-  rt.dispose();
-  pmrem.dispose();
-  return envRT.texture;
+
+  skyOnly() {
+    const s = new THREE.Scene();
+    s.background = this.scene.background;
+    this.capture(s);
+    this.scene.environmentIntensity = 1.0;
+  }
+
+  bounce() { this.capture(this.scene); }
+
+  dispose() { this.rt.dispose(); this.pmrem.dispose(); }
 }
