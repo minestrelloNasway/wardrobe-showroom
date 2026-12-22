@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Batch, box, planarUVxz, flatRing, cylinderShell, edgeFollowUV } from './geo.js';
+import { Batch, box, planarUVxz, flatRing, cylinderShell, edgeFollowUV, smoothOutline, innerEdge, bentBand } from './geo.js';
 import { Skirts, footRadius } from './skirts.js';
 import { generateOlive, generateTopiary, mulberry32 } from './trees.js';
 import { addFoliageShading, addSightFade } from './foliage.js';
@@ -7,6 +7,8 @@ import { addMacroVariation, patchShader } from './materials.js';
 import { loadGLTF, pbrSet } from '../core/assets.js';
 import { ATRIUM } from './atrium.js';
 import { DECK, PLANTER, BEDS, BED_H, BED_RIM, bedOutline, deckOutline, offsetPolygon, pointInPolygon } from './layout.js';
+
+const RIM_SETBACK = 0.035; // how far the beds' stone stands back under the oak seat
 
 /**
  * The little park: an off-centre oak deck around a big olive in a stone planter (moss and low
@@ -122,30 +124,30 @@ export async function buildPark(M, F) {
   const beds = [];
   {
     const toShape = (pts, S = THREE.Shape) => { const s = new S(); pts.forEach((p, i) => (i ? s.lineTo(p.x, -p.y) : s.moveTo(p.x, -p.y))); s.closePath(); return s; };
-    const CAP = 0.045;
+    const TOP = BED_H + 0.002, LIP = BED_H - 0.048, SOIL = BED_H - 0.07;
+    const round = (r, x, y, from, to) => [0, 1, 2, 3].map((k) => { const a = from + ((to - from) * k) / 3; return { d: x + Math.cos(a) * r, y: y + Math.sin(a) * r }; });
     for (const bed of BEDS) {
       const outer = bedOutline(bed);
-      const innerPts = offsetPolygon(outer, -BED_RIM);
-      // stone rim
-      const rim = toShape(offsetPolygon(outer, -0.012));
-      rim.holes.push(toShape(offsetPolygon(innerPts, -0.02), THREE.Path));
-      const walls = new THREE.ExtrudeGeometry(rim, { depth: BED_H - CAP, bevelEnabled: false, curveSegments: 1 });
-      walls.rotateX(-Math.PI / 2);
-      scaleUV(walls, 1 / 1.6);
-      solid.add(M.stone, walls);
-      // oak seat over the rim, slightly proud of it
-      const cap = toShape(outer);
-      cap.holes.push(toShape(innerPts, THREE.Path));
-      const seat = new THREE.ExtrudeGeometry(cap, { depth: CAP - 0.008, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2, curveSegments: 1 });
-      seat.rotateX(-Math.PI / 2); seat.translate(0, BED_H - CAP + 0.004, 0);
-      edgeFollowUV(seat, outer, { offset: bed.x * 3.7 });
-      solid.add(M.oak, seat);
-      // soil, hidden under the planting
-      const soil = new THREE.ExtrudeGeometry(toShape(innerPts), { depth: BED_H - 0.07, bevelEnabled: false, curveSegments: 1 });
-      soil.rotateX(-Math.PI / 2);
+      const edge = smoothOutline(outer, 128), inner = innerEdge(edge, BED_RIM, 0.08);
+      // oak seat: one bent strip, its edge eased, down behind the soil on the inside
+      const seat = [
+        { t: 0.97, y: LIP }, { d: 0.004, y: LIP }, // the whole underside: seen by nobody, but it is what casts the seat's shadow { d: 0, y: LIP + 0.004 },
+        ...round(0.01, 0.01, TOP - 0.01, Math.PI, Math.PI / 2),
+        { t: 0.27, y: TOP }, { t: 0.5, y: TOP }, { t: 0.73, y: TOP }, { t: 0.975, y: TOP }, { t: 1, y: TOP - 0.009 }, { t: 1, y: SOIL - 0.01 },
+      ];
+      solid.add(M.oak, bentBand(edge, inner, seat, { width: BED_RIM, along: 0.32, across: 0.85, offset: bed.x * 3.7 }));
+      // stone below it, set back under the seat; one course of slabs (the map's tallest, 1397-2042 px) going round
+      solid.add(M.stone, bentBand(edge, inner, [{ d: RIM_SETBACK, y: 0 }, { d: RIM_SETBACK, y: LIP + 0.002 }], { width: BED_RIM, along: 1 / 1.6, across: 1 / 1.6, u0: 0.013, swap: true }));
+      // soil, on under the seat all round, so no floor shows between the two
+      const soil = new THREE.ShapeGeometry(toShape(inner.map((p, k) => p.clone().lerp(edge[k], 0.25))));
+      soil.rotateX(-Math.PI / 2); soil.translate(0, SOIL, 0);
       scaleUV(soil, 1 / 1.4);
       solid.add(M.mulch, soil);
-      beds.push({ ...bed, outline: outer, inner: offsetPolygon(innerPts, -0.06), top: BED_H - 0.07 });
+      // and its unseen sides, for the shadow at the foot (the map draws only faces turned from the sun, and the
+      // stone's own are too close to the floor there for the shadow bias)
+      solid.add(M.mulch, bentBand(edge, inner, [{ t: 0.75, y: 0 }, { t: 0.75, y: SOIL }], { width: BED_RIM }));
+      // (the planting keeps to the plain inset it was laid out on)
+      beds.push({ ...bed, outline: outer, foot: edge, inner: offsetPolygon(offsetPolygon(outer, -BED_RIM), -0.06), top: SOIL });
     }
   }
 
@@ -293,7 +295,7 @@ export async function buildPark(M, F) {
 
   // soft contact shading at every foot: planter on the deck, beds and the deck itself on the stone
   skirts.circle(0, 0, planterR, { y: DECK.H + 0.002, width: 0.45, alpha: 0.32 });
-  for (const bed of beds) skirts.outline(bed.outline, { width: 0.38, alpha: 0.28 });
+  for (const bed of beds) skirts.outline(offsetPolygon(bed.foot, -RIM_SETBACK), { width: 0.4, alpha: 0.28 });
   skirts.outline(deckOutline(), { width: 0.4, alpha: 0.22 });
   root.add(skirts.build());
 
