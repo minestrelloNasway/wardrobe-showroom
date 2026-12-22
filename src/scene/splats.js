@@ -24,6 +24,22 @@ const FADE_S = 0.6;
 const SCHEDULE_S = 0.25;
 const LOAD_TIMEOUT_S = 90;
 
+/** Fetches a splat file (a path on this site, or https://) and gives its mesh once it is ready; throws if it never is. */
+export async function openSplats({ SplatMesh }, address, format = null) {
+  const url = /^https:\/\//i.test(address) ? address : assetUrl(address.replace(/^\.?\//, ''));
+  const ext = (format || url.split(/[?#]/)[0].split('.').pop() || '').toLowerCase();
+  const mesh = new SplatMesh({ url, fileType: ['spz', 'ply', 'splat', 'ksplat'].includes(ext) ? ext : undefined });
+  let timer = 0;
+  try {
+    await Promise.race([
+      mesh.initialized,
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`нет ответа за ${LOAD_TIMEOUT_S} с`)), LOAD_TIMEOUT_S * 1000); }),
+    ]);
+    if (!(mesh.numSplats > 0)) throw new Error('в файле нет сплатов');
+  } catch (err) { mesh.dispose(); throw err; } finally { clearTimeout(timer); }
+  return mesh;
+}
+
 export class ScanManager {
   constructor(scene, renderer, options = {}) {
     this.scene = scene;
@@ -111,17 +127,10 @@ export class ScanManager {
     this.loading = e;
     let mesh = null;
     try {
-      const { SplatMesh } = await this.spark();
+      const mod = await this.spark();
       if (token !== e.token) return;
-      const url = /^https:\/\//i.test(look.url) ? look.url : assetUrl(look.url.replace(/^\.?\//, ''));
-      const ext = (look.format || url.split(/[?#]/)[0].split('.').pop() || '').toLowerCase();
-      mesh = new SplatMesh({ url, fileType: ['spz', 'ply', 'splat', 'ksplat'].includes(ext) ? ext : undefined });
-      await Promise.race([
-        mesh.initialized,
-        new Promise((_, rej) => setTimeout(() => rej(new Error(`нет ответа за ${LOAD_TIMEOUT_S} с`)), LOAD_TIMEOUT_S * 1000)),
-      ]);
+      mesh = await openSplats(mod, look.url, look.format);
       if (token !== e.token) { mesh.dispose(); return; } // unloaded or moved meanwhile
-      if (!(mesh.numSplats > 0)) throw new Error('в файле нет сплатов');
       this.mount(e, mesh);
     } catch (err) {
       mesh?.dispose?.();
@@ -208,6 +217,28 @@ export class ScanManager {
 const HULL_MAT = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: true, transparent: true, side: THREE.DoubleSide });
 HULL_MAT.name = 'scan-hull';
 
+const sorted = (a) => Float32Array.from(a).sort();
+const pct = (s, f) => s[Math.min(s.length - 1, Math.max(0, Math.round(f * (s.length - 1))))];
+
+/** The centres of the opaque splats, turned by q: [xs, ys, zs]. */
+function centres(mesh, q, step) {
+  const xs = [], ys = [], zs = [], p = new THREE.Vector3();
+  const take = (center) => { p.copy(center).applyQuaternion(q); xs.push(p.x); ys.push(p.y); zs.push(p.z); };
+  mesh.forEachSplat((i, center, scales, quat, opacity) => { if (i % step === 0 && opacity >= 0.25) take(center); });
+  if (xs.length < 50) mesh.forEachSplat((i, center) => { if (i % step === 0) take(center); }); // nearly everything translucent: take all
+  return [xs, ys, zs];
+}
+
+/** The box a scan of a thing fills, as its mesh is turned: middle, size and floor, a few stray splats aside. */
+export function splatBox(mesh) {
+  const [xs, ys, zs] = centres(mesh, new THREE.Quaternion().setFromEuler(mesh.rotation), Math.max(1, Math.floor(mesh.numSplats / 60000)));
+  const [x, y, z] = [xs, ys, zs].map(sorted), lo = (s) => pct(s, 0.004), hi = (s) => pct(s, 0.996);
+  return {
+    centre: new THREE.Vector3((lo(x) + hi(x)) / 2, (lo(y) + hi(y)) / 2, (lo(z) + hi(z)) / 2),
+    size: new THREE.Vector3(hi(x) - lo(x), hi(y) - lo(y), hi(z) - lo(z)), floor: lo(y), xs, ys, zs,
+  };
+}
+
 /**
  * Where the body is, from the splat centres as rotated and scaled by the config: robust floor
  * (0.5th percentile of opaque splats), centre (medians), height (to the 99.5th), auto-fit if the
@@ -216,18 +247,7 @@ HULL_MAT.name = 'scan-hull';
 function measure(mesh, look) {
   const q = new THREE.Quaternion().setFromEuler(mesh.rotation);
   const n = mesh.numSplats, step = Math.max(1, Math.floor(n / 80000));
-  const xs = [], ys = [], zs = [];
-  const p = new THREE.Vector3();
-  mesh.forEachSplat((i, center, scales, quat, opacity) => {
-    if (i % step || opacity < 0.25) return;
-    p.copy(center).applyQuaternion(q);
-    xs.push(p.x); ys.push(p.y); zs.push(p.z);
-  });
-  if (xs.length < 50) { // nearly everything translucent: take all
-    mesh.forEachSplat((i, center) => { if (i % step) return; p.copy(center).applyQuaternion(q); xs.push(p.x); ys.push(p.y); zs.push(p.z); });
-  }
-  const sorted = (a) => Float32Array.from(a).sort();
-  const pct = (s, f) => s[Math.min(s.length - 1, Math.max(0, Math.round(f * (s.length - 1))))];
+  const [xs, ys, zs] = centres(mesh, q, step);
   const sy = sorted(ys);
   const y0 = pct(sy, 0.005), y1 = pct(sy, 0.995);
   const raw = Math.max(1e-6, y1 - y0);
@@ -256,9 +276,8 @@ function measure(mesh, look) {
  * leaves the gap between the legs open, so the background blur in «Осмотреть» stops right at the
  * clothes, with no sharp halo of background around them.
  */
-const VOX = 0.03;
-const VOX_BOX = new THREE.BoxGeometry(VOX * 1.25, VOX * 1.25, VOX * 1.25);
-function voxelHull(xs, ys, zs, scale, cx, floor, cz) {
+const VOX_BOX = new THREE.BoxGeometry(1.25, 1.25, 1.25);
+export function voxelHull(xs, ys, zs, scale, cx, floor, cz, VOX = 0.03) {
   const key = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + (k + 512);
   const count = new Map();
   for (let n = 0; n < xs.length; n++) {
@@ -281,7 +300,7 @@ function voxelHull(xs, ys, zs, scale, cx, floor, cz) {
   const mesh = new THREE.InstancedMesh(VOX_BOX, HULL_MAT, Math.max(1, n));
   const m = new THREE.Matrix4();
   for (let c = 0; c < n; c++) {
-    m.makeTranslation((cells[c * 3] + 0.5) * VOX, Math.max(0, (cells[c * 3 + 1] + 0.5) * VOX), (cells[c * 3 + 2] + 0.5) * VOX);
+    m.makeScale(VOX, VOX, VOX).setPosition((cells[c * 3] + 0.5) * VOX, Math.max(0, (cells[c * 3 + 1] + 0.5) * VOX), (cells[c * 3 + 2] + 0.5) * VOX);
     mesh.setMatrixAt(c, m);
   }
   mesh.count = n;

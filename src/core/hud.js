@@ -289,7 +289,7 @@ export class PerfHud {
     this.k.geo.textContent = this.mem ? `≈ ${mb(this.mem.geometry)}` : '—';
     const heap = performance.memory?.usedJSHeapSize;
     this.k.heap.textContent = heap ? mb(heap) : 'нет данных';
-    this.k.scans.textContent = st.scans;
+    this.k.scans.textContent = st.scans + (st.shoes ?? '');
   }
 
   startBench(kind) {
@@ -320,7 +320,7 @@ export class PerfHud {
         : 'Кадры: нет данных',
       `Отрисовка (в среднем за кадр): ${fmt(b.calls / Math.max(1, b.n))} вызовов · ${fmt(b.tris / Math.max(1, b.n) / 1000)} тыс. треугольников`,
       `Память (оценка снизу): текстуры ${mb(mem.textures)} · буферы ${mb(mem.targets)} · геометрия ${mb(mem.geometry)} · JS ${heap ? mb(heap) : 'нет данных'}`,
-      `Сканы: ${st.scans} · режим: ${st.mode}`,
+      `Сканы: ${st.scans}${st.shoes ?? ''} · режим: ${st.mode}`,
     ];
     this.text.value = lines.join('\n');
     this.result.hidden = false;

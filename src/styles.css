@@ -187,6 +187,22 @@ html, body {
 .action small { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-soft); }
 .action i { font-style: normal; font-size: 15px; line-height: 1; margin-right: -2px; }
 
+/* ---------- the shoe wall's seasons: only while standing at the wall; plain paper, no backdrop blur over a moving picture ---------- */
+.seasons {
+  position: absolute; left: 50%; bottom: calc(82px + var(--safe-b)); transform: translate(-50%, 8px);
+  display: flex; padding: 3px; border-radius: 999px; background: rgba(250, 246, 240, 0.84); border: 1px solid var(--line);
+  opacity: 0; visibility: hidden; transition: opacity 0.35s ease, transform 0.35s ease, visibility 0.35s;
+}
+.seasons.is-on { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.action.is-on ~ .seasons { bottom: calc(134px + var(--safe-b)); } /* custom layouts: a look standing right by the wall */
+.seasons button {
+  position: relative; appearance: none; border: 0; background: transparent; color: var(--ink-soft); font: inherit; cursor: pointer;
+  font-size: 12px; letter-spacing: 0.04em; padding: 7px 13px; border-radius: 999px; white-space: nowrap; transition: background 0.3s, color 0.3s;
+}
+.seasons button[aria-checked='true'] { background: var(--ink); color: #f7f2ea; }
+.seasons__more { font-variant-numeric: tabular-nums; }
+.seasons button::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
+
 /* the short hop between distant looks dips through the warm paper colour */
 .veil { position: fixed; inset: 0; z-index: 5; background: #eee8df; opacity: 0; pointer-events: none; transition: opacity 0.55s ease; }
 .veil.is-on { opacity: 1; transition-duration: 0.24s; }
@@ -220,6 +236,8 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .dock__modes { border-left: 0; padding-left: 0; margin-left: 0; border-top: 1px solid var(--line); padding-top: 4px; }
   .hint { bottom: calc(176px + var(--safe-b)); }
   .action { bottom: calc(120px + var(--safe-b)); }
+  .seasons { bottom: calc(122px + var(--safe-b)); }
+  .action.is-on ~ .seasons { bottom: calc(174px + var(--safe-b)); }
 }
 
 @media (max-width: 640px) {
@@ -259,6 +277,8 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .action { left: auto; right: max(14px, env(safe-area-inset-right)); bottom: calc(50px + var(--safe-b)); transform: translate(0, 8px); height: 38px; padding: 0 16px; font-size: 12px; }
   .ui > .action.is-on { transform: none; }
   .hint { bottom: calc(96px + var(--safe-b)); font-size: 11px; }
+  .seasons, .action.is-on ~ .seasons { bottom: calc(50px + var(--safe-b)); padding: 2px; }
+  .seasons button { font-size: 11px; padding: 6px 12px; }
 
   .sheet { left: auto; right: max(12px, env(safe-area-inset-right)); top: calc(8px + var(--safe-t)); bottom: calc(8px + var(--safe-b)); width: min(440px, 60vw); max-height: none; border-radius: 20px; transform: translateX(14px); }
   .sheet.is-open { transform: none; }
@@ -330,7 +350,7 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   .ui.is-idle .brand, .ui.is-idle .quality, .ui.is-moving .brand { transform: none; }
   .ui.is-idle .dock { transform: translateX(-50%); }
   .sheet, .sheet.is-open { transform: none !important; }
-  .ui > .action, .ui > .action.is-on { transform: translateX(-50%); }
+  .ui > .action, .ui > .action.is-on, .seasons, .seasons.is-on { transform: translateX(-50%); }
   .tile:hover .tile__img { transform: none; }
   .loader__bar span { transition: none; }
 }

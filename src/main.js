@@ -10,7 +10,7 @@ import { createRenderer, PostFX, isMobile } from './core/renderer.js';
 import { QualityManager, QUALITY } from './core/quality.js';
 import { savedMode, saveMode, watchContext } from './core/contextLost.js';
 import { Progress, setMaxAnisotropy } from './core/assets.js';
-import { loadConfig, loadAssignment, saveAssignment, clearAssignment } from './core/config.js';
+import { loadConfig, loadAssignment, saveAssignment, clearAssignment, SEASONS } from './core/config.js';
 import { Collection, plural } from './core/collection.js';
 import { CameraRig } from './core/rig.js';
 import { Input, FloatingStick } from './core/input.js';
@@ -26,8 +26,8 @@ import { buildPark } from './scene/park.js';
 import { buildPlaces, PLACE, spotUniforms, setPlaceLook, withPlaceAccent } from './scene/places.js';
 import { Atmosphere, STYLES } from './scene/styles.js';
 import { ScanManager } from './scene/splats.js';
-import { ShoeWall } from './scene/shoes.js';
-import { keepOffShoeWall } from './scene/shoeWall.js';
+import { ShoeWall, seasonOf } from './scene/shoes.js';
+import { WALL, keepOffShoeWall } from './scene/shoeWall.js';
 import { PerfHud, onTripleTap } from './core/hud.js';
 import { seatInReach, seatPose } from './scene/seats.js';
 import { HALL, PLANTER, SHOE_WALL, groundAt, deckOutline, pointInPolygon, closestOnPolygon } from './scene/layout.js';
@@ -99,6 +99,7 @@ const hud = new PerfHud({
       ao: post.ao.enabled ? `${c.aoSamples}${c.halfRes ? ', ½' : ''}` : 'выкл.',
       dpr: renderer.getPixelRatio(),
       buffer: `${buf.x}×${buf.y}`,
+      shoes: app.shoes && app.shoes.stats.light + app.shoes.stats.full ? `, обувь ${app.shoes.stats.light} + ${app.shoes.stats.full}` : '',
       scans: !sc?.loaded ? (sc?.failed ? `нет, ошибок ${sc.failed}` : 'нет') : `${sc.loaded}, ${Math.round(sc.splats / 1000)} тыс.${sc.failed ? `, ошибок ${sc.failed}` : ''}`,
       mode: app.rig ? `${app.rig.mode}${app.rig.cinematic ? ' · cinematic' : ''}` : '—',
     };
@@ -140,6 +141,9 @@ async function init() {
   checkLayout();
   app.scans = new ScanManager(scene, renderer, config.scans);
   app.scans.onChange = relight;
+  app.shoes.scans = app.scans; // Spark and the scans' common tone
+  // the season of the shoes is today's, whatever the hall's own `season` says (?shoes=summer: to check another)
+  app.shoes.setCollection(config.shoes, SEASONS.includes(params.get('shoes')) ? params.get('shoes') : seasonOf());
   app.assignment = loadAssignment(config);
   applyAssignment({ scans: false });
   app.atmosphere = new Atmosphere({ scene, sun, hemi, post });
@@ -248,11 +252,12 @@ function labelPlace(b, i) {
   b.setAttribute('aria-label', `Место ${i + 1}: ${look ? look.name : 'свободно'}`);
 }
 
+const TURN_HINT = isTouch ? 'проведите пальцем, чтобы повернуть' : 'потяните, чтобы повернуть';
 function placeHint(i) {
   const look = lookById(app.assignment[i]);
   if (!look) { hint(`Место ${i + 1} свободно · «Коллекция» — поставить образ`, 4200); return; }
   const style = STYLES[look.styleKey]?.label;
-  hint(`${look.name}${style ? ` · ${style}` : ''} · ${isTouch ? 'проведите пальцем, чтобы повернуть' : 'потяните, чтобы повернуть'}`, 4200);
+  hint(`${look.name}${style ? ` · ${style}` : ''} · ${TURN_HINT}`, 4200);
 }
 
 /** Places come from config.json: say so in the console if one lands somewhere awkward. */
@@ -266,7 +271,7 @@ function checkLayout() {
       if (pointInPolygon(x, z, b.outline) || closestOnPolygon(x, z, b.outline).dist < 0.9) console.warn(`место ${n}: задевает клумбу`);
     }
     const a = Math.atan2(x, z), da = Math.abs(Math.atan2(Math.sin(a - SHOE_WALL.angle), Math.cos(a - SHOE_WALL.angle)));
-    if (r > SHOE_WALL.rMin && da < SHOE_WALL.halfSpan) console.warn(`место ${n}: в секторе, оставленном под стену с обувью`);
+    if (r > SHOE_WALL.rMin && da < SHOE_WALL.halfSpan) console.warn(`место ${n}: перед стеной с обувью, загородит её`);
     app.places.slice(0, i).forEach((q, j) => { if (q.centre.distanceTo(p.centre) < 2.2) console.warn(`места ${j + 1} и ${n} стоят тесно`); });
   });
 }
@@ -276,6 +281,8 @@ function setupRig() {
   const rig = new CameraRig(camera, {
     placePosition: (i) => app.places[i].centre.clone(),
     placeFacing: (i) => app.places[i].facing,
+    shoeView,
+    shoeFront,
     groundAt,
     baseFov,
     hallRadius: HALL.WALK_R,
@@ -283,7 +290,7 @@ function setupRig() {
   app.rig = rig;
   // iPhone «Уменьшение движения»: camera moves become cuts behind the veil (followed live if it changes)
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const followMotion = () => { rig.reduceMotion = reduceMotion.matches || params.has('reducemotion'); };
+  const followMotion = () => { rig.reduceMotion = app.shoes.calm = reduceMotion.matches || params.has('reducemotion'); };
   reduceMotion.addEventListener?.('change', followMotion);
   followMotion();
   rig.addEventListener('cut', () => {
@@ -378,7 +385,8 @@ function buildUI() {
   }));
 
   const joyzone = $('joyzone');
-  const stick = new FloatingStick(joyzone, $('joy'), (x, y) => rig.walk.move.set(x, y));
+  const stick = new FloatingStick(joyzone, $('joy'), (x, y) => rig.walk.move.set(x, y), (x, y) => onTap(x, y));
+  buildSeasons();
   $('action').addEventListener('click', doAction);
 
   rig.addEventListener('view', (e) => {
@@ -387,9 +395,14 @@ function buildUI() {
     const dur = rig.flight?.dur ?? 1.2;
     // «Осмотреть» gets the best picture, once the camera is there; on the way back the lighter one is
     // set before it moves off (quality.js never changes the resolution under a moving camera)
-    quality.setContext(mode === 'podium' ? 'inspect' : 'walk', mode === 'podium' ? dur : 0);
+    const close = mode === 'podium' || mode === 'shoe';
+    quality.setContext(mode === 'podium' ? 'inspect' : mode === 'shoe' ? 'shoe' : 'walk', close ? dur : 0);
+    // the wall is right behind a pair of shoes: the blur begins sooner there than behind a figure in the hall
+    if (close) post.dof.setRange(...(mode === 'shoe' ? [0.2, 1.1] : [0.7, 2.5]));
+    app.shoes.select(mode === 'shoe' ? Number(name.split('-')[1]) : null);
     app.atmosphere.set(mode === 'podium' ? app.places[Number(name.split('-')[1])].styleKey : 'neutral', dur);
     if (mode === 'podium') placeHint(Number(name.split('-')[1]));
+    else if (mode === 'shoe') { const p = app.shoes.slots[Number(name.split('-')[1])].pair; if (p) hint(`${p.name} · ${TURN_HINT}`, 4200); }
     else if (mode === 'walk' && !app.walkHinted) { app.walkHinted = true; hint(isTouch ? 'Слева — идти · справа — смотреть' : 'WASD — идти · мышь — смотреть', 4200); }
     else hint('');
   });
@@ -422,24 +435,24 @@ function buildUI() {
         p.dragVel = turn / Math.max(app.lastDt || 1 / 60, 1 / 120);
         p.dragging = true;
         rig.panInspect((dy / h) * 1.6); // up and down the figure: from the shoes to the collar
+      } else if (rig.mode === 'shoe') { // across: the pair turns under the finger; up and down: the view tilts over it
+        app.shoes.turn((dx / h) * 5.2, app.lastDt || 1 / 60);
+        rig.orbitBy(0, -(dy / h) * 1.8);
       } else if (rig.mode === 'orbit') {
         rig.orbitBy(-(dx / h) * 3.4, -(dy / h) * 2.2);
       }
     },
     onPinch: (f) => rig.zoomBy(f),
     onWheel: (dy) => rig.zoomBy(Math.exp(dy * 0.0012)),
-    onTap: (x, y) => {
-      if (rig.walk.seat) { setQuiet(false); return; } // sitting: a tap only brings the dock and the title back
-      const i = pickPodium(x, y);
-      if (i >= 0 && !(rig.mode === 'podium' && rig.podium === i)) approach(i);
-    },
+    onTap: (x, y) => onTap(x, y),
     onKey: (e, down) => {
       if (down) {
         if ((rig.cinematic || rig.pendingCinematic) && e.code !== 'KeyC' && e.code !== 'KeyH') rig.stopCinematic();
         const digit = /^Digit([1-9])$/.exec(e.code);
         if (e.code === 'Escape' && app.collection.isOpen) app.collection.close();
-        else if (e.code === 'Escape' && rig.mode === 'podium') rig.back();
+        else if (e.code === 'Escape' && (rig.mode === 'podium' || rig.mode === 'shoe')) rig.back();
         else if ((e.code === 'KeyE' || e.code === 'Enter') && app.action) doAction();
+        else if ((e.code === 'KeyE' || e.code === 'Enter') && app.atShoes) takeAhead();
         else if (digit && Number(digit[1]) <= app.places.length) approach(Number(digit[1]) - 1);
         else if (e.code === 'Digit0') rig.flyTo('overview');
         else if (e.code === 'KeyH') hud.toggle();
@@ -449,8 +462,16 @@ function buildUI() {
     },
   });
 
-  // let go of a turntable: keep its momentum
+  function onTap(x, y) {
+    if (rig.walk.seat) { setQuiet(false); return; } // sitting: a tap only brings the dock and the title back
+    const look = pickPodium(x, y), shoe = app.shoes.pick(raycaster.ray);
+    if (shoe && shoe.distance < look.distance) toShoes(shoe);
+    else if (look.i >= 0 && !(rig.mode === 'podium' && rig.podium === look.i)) approach(look.i);
+  }
+
+  // let go of a turntable, or of a pair: keep its momentum
   window.addEventListener('pointerup', () => {
+    app.shoes.release();
     for (const p of app.places) if (p.dragging) { p.spinVel = THREE.MathUtils.clamp(p.dragVel || 0, -6, 6); p.dragging = false; p.dragVel = 0; }
   });
 
@@ -522,7 +543,7 @@ function pickPodium(x, y) {
     const t = rayCylinder(raycaster.ray, p.centre, 0.42, p.centre.y, p.centre.y + PLACE.RUG_T + 1.9);
     if (t < bestT) { bestT = t; best = i; }
   });
-  return best;
+  return { i: best, distance: bestT };
 }
 function rayCylinder(ray, c, rad, y0, y1) {
   const ox = ray.origin.x - c.x, oz = ray.origin.z - c.z, dx = ray.direction.x, dz = ray.direction.z;
@@ -577,6 +598,11 @@ function approach(i) {
   if (app.collection?.isOpen) app.collection.close();
   const pose = poseFor(i);
   app.focusIndex = i; // keep its line of sight clear on the way (cleared when the visitor walks off)
+  goTo(pose);
+}
+
+function goTo(pose) {
+  const rig = app.rig;
   if (rig.mode === 'walk') {
     if (rig.walk.glide) return;
     if (rig.walk.seat) { hop(pose); return; } // straight from the seat: no walk to start from
@@ -611,6 +637,80 @@ function hop(pose) {
   }, 260);
 }
 
+// ------------------------------------------------------------------ the shoe wall
+/** Before the pair of niche i, pulled out: a little from above, close enough for the leather. */
+function shoeView(i, cam) {
+  const target = app.shoes.centreOf(i), theta = SHOE_WALL.angle + Math.PI;
+  // the pair with room to turn, across a phone; over the dock and under the title on a wide screen
+  const across = Math.tan(THREE.MathUtils.degToRad(app.rig.baseFov / 2)) * 2;
+  const radius = THREE.MathUtils.clamp(Math.max(0.56 / (across * cam.aspect), 0.72 / across), 0.8, 1.6);
+  return { target, theta, phi: 1.16, radius };
+}
+
+/** On foot before the wall, far enough back to see it whole. */
+function shoeFront(x = 0) {
+  const k = Math.tan(THREE.MathUtils.degToRad(app.rig.walkFov()) / 2);
+  const back = THREE.MathUtils.clamp(Math.max((WALL.W / 2 + 0.08) / (k * camera.aspect), 1.35 / k), 2.4, 5.4);
+  const at = new THREE.Vector3(x * 0.4, WALL.ROWS[1] - 0.02, WALL.D).applyMatrix4(app.shoes.toHall);
+  const pos = new THREE.Vector3(x * 0.4, 0, WALL.D + back).applyMatrix4(app.shoes.toHall).setY(0);
+  collide(pos);
+  return app.rig.poseLookingAt(pos, at);
+}
+
+/** A tap on the wall: from near by the pair comes out; from afar one walks up to the wall first. */
+function toShoes({ slot, distance }) {
+  const rig = app.rig;
+  if (app.collection?.isOpen) app.collection.close();
+  if (rig.mode === 'flight' || rig.walk.glide || hopping) return;
+  if (rig.mode === 'shoe') { if (slot >= 0) rig.flyTo(`shoe-${slot}`, { duration: 1.1 }); return; }
+  if (rig.mode === 'walk' && distance < 7) { if (slot >= 0) rig.inspect(slot, 'shoe'); return; }
+  goTo(shoeFront());
+}
+
+/** The keyboard's tap: the pair nearest to the middle of the view. */
+function takeAhead() {
+  const ahead = camera.getWorldDirection(new THREE.Vector3()), to = new THREE.Vector3();
+  let best = -1, most = 0.9;
+  for (const s of app.shoes.slots) {
+    if (!app.shoes.has(s)) continue;
+    const c = app.shoes.centreOf(s.index, to).sub(camera.position).normalize().dot(ahead);
+    if (c > most) { most = c; best = s.index; }
+  }
+  if (best >= 0) app.rig.inspect(best, 'shoe');
+}
+
+function buildSeasons() {
+  const box = $('seasons'), more = $('seasons-more'), shoes = app.shoes;
+  const buttons = [...box.querySelectorAll('[data-season]')];
+  const sync = () => {
+    for (const b of buttons) b.setAttribute('aria-checked', String(b.dataset.season === shoes.season));
+    more.hidden = shoes.pages < 2;
+    more.textContent = `${shoes.page + 1}/${shoes.pages} ›`;
+  };
+  for (const b of buttons) b.addEventListener('click', () => { if (b.dataset.season !== shoes.season) { shoes.setSeason(b.dataset.season); sync(); } });
+  more.addEventListener('click', () => { shoes.setSeason(shoes.season, { page: shoes.page + 1 }); sync(); });
+  sync();
+}
+
+/** The seasons show only to someone standing at the wall and looking at it. */
+const inBay = new THREE.Vector3(), ahead = new THREE.Vector3();
+function updateSeasons() {
+  const rig = app.rig;
+  let on = false;
+  if (rig.mode === 'walk' && !rig.walk.seat && !hopping && app.shoes.pairs.length) {
+    inBay.copy(rig.walk.pos).applyMatrix4(app.shoes.toBay);
+    const z = inBay.z - WALL.D, d = Math.hypot(inBay.x, z), slack = app.atShoes ? 0.4 : 0;
+    ahead.set(-Math.sin(rig.walk.yaw), 0, -Math.cos(rig.walk.yaw)).transformDirection(app.shoes.toBay);
+    const facing = -(ahead.x * inBay.x + ahead.z * z) / Math.max(d, 0.1);
+    on = d < 5.7 + slack && Math.abs(inBay.x) < WALL.W / 2 + 0.9 + slack && facing > 0.8 - slack * 0.3;
+  }
+  if (on === !!app.atShoes) return;
+  app.atShoes = on;
+  $('seasons').classList.toggle('is-on', on);
+  $('seasons').inert = !on;
+  if (on && !app.shoeHinted && app.shoes.slots.some((s) => s.pair)) { app.shoeHinted = true; hint(isTouch ? 'Коснитесь пары, чтобы рассмотреть' : 'Нажмите на пару, чтобы рассмотреть', 4200); }
+}
+
 /**
  * The one button: «Осмотреть» when a look is close and in front; «Назад» while looking at one;
  * «Сесть» after standing still by a bed's oak rim, facing it, if it looks into the hall (a look nearby comes first); «Встать» there.
@@ -621,7 +721,7 @@ function updateAction(dt) {
   const rig = app.rig;
   let next = null;
   restedFor = rig.mode === 'walk' && !rig.walk.glide && !rig.walk.seat && !hopping && rig.walk.vel.lengthSq() < 0.0025 ? restedFor + dt : 0;
-  if (rig.mode === 'podium') next = { kind: 'back' };
+  if (rig.mode === 'podium' || rig.mode === 'shoe') next = { kind: 'back' };
   else if (rig.mode === 'walk' && rig.walk.seat) { if (rig.walk.seat.phase === 'sit') next = { kind: 'stand' }; }
   else if (rig.mode === 'walk' && rig.walk.glide && !hopping) {
     // on the way to a look: offer it already (never the one left behind)
@@ -726,6 +826,7 @@ function start() {
     }
   }
   if (rig.mode === 'podium') { app.atmosphere.set(app.places[rig.podium].styleKey, 0.01); quality.setContext('inspect'); }
+  if (rig.mode === 'shoe') { app.shoes.select(Number(rig.view.split('-')[1])); post.dof.setRange(0.2, 1.1); quality.setContext('shoe'); }
   if (params.get('fly')) rig.flyTo(params.get('fly'));
   if (params.has('fixeddt')) app.fixedDt = Number(params.get('fixeddt')) || 1 / 60;
   // test hooks (frame-accurate capture of camera moves)
@@ -740,6 +841,7 @@ const NEAR_FADE = {
   walk: new THREE.Vector2(0.3, 0.8), // on foot only what brushes the lens: the crown overhead stays full
   seat: new THREE.Vector2(0.7, 1.4), // a bed's own branches hang about a seated head
   podium: new THREE.Vector2(0.9, 1.8),
+  shoe: new THREE.Vector2(0.3, 0.8),
   orbit: new THREE.Vector2(2.0, 3.2),
   flight: new THREE.Vector2(1.8, 3.2),
 };
@@ -809,6 +911,7 @@ function frame(time) {
     const insp = rig.mode === 'podium' ? rig.podium : /^podium-\d+$/.test(rig.view || '') ? Number(rig.view.slice(7)) : null;
     const focus = app.action?.kind === 'inspect' ? app.action.i : app.focusIndex ?? null;
     app.scans.update(dt, { camera, inspect: insp, focus, atmosphere: app.atmosphere });
+    app.shoes.update(dt, { camera, light: app.scans.light });
   }
   if (rig.mode !== 'static') rig.update(dt, { collide });
   else if (Math.abs(camera.fov - rig.fov) > 1e-3) { camera.fov = rig.fov; camera.updateProjectionMatrix(); }
@@ -830,6 +933,7 @@ function frame(time) {
     turned.clear();
   }
   updateAction(dt);
+  updateSeasons();
   updateMoving(dt);
   // before the drawing: a new resolution empties the canvas, so it must be drawn in the same frame, or a
   // blank one flashes. The governor only judges frames where nothing is being rebuilt (not mid-flight, not

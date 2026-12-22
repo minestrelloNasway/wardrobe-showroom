@@ -129,6 +129,13 @@ export class BackgroundBlurEffect extends Effect {
     this.amount = 0;
   }
 
+  /** Where the blur begins behind the point in focus, and over what distance it comes to its full (metres). */
+  setRange(start, ramp) {
+    for (const u of [this.passH.fullscreenMaterial.uniforms, this.passV.fullscreenMaterial.uniforms]) { u.uStart.value = start; u.uRamp.value = ramp; }
+    this.uniforms.get('uStart').value = start;
+    this.uniforms.get('uRamp').value = ramp;
+  }
+
   setDepthTexture(depthTexture) {
     this.passH.fullscreenMaterial.uniforms.depthBuffer.value = depthTexture;
   }

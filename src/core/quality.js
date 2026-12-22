@@ -4,10 +4,12 @@ import { isMobile } from './renderer.js';
 /**
  * Quality, automatic by default, with «Обычное» / «Ultra» as a manual priority on top.
  *
- * Two contexts:
+ * Contexts:
  * - 'walk' (walking, the overview, flights): light.
  * - 'inspect' («Осмотреть» a look): the best the mode allows, and the rest of the hall softly
- *   blurred behind the figure.
+ *   blurred behind the figure. 'shoe', a pair off the shoe wall, is the same with little
+ *   screen-space AO, or none where the hall's light is baked: the niches carry their shade already, and on
+ *   the flat stone right behind the pair it only showed as clouds.
  *
  * A phone is limited by pixels, not by geometry, so there the walk is drawn at 1.5x with the
  * hall's light baked (see scene/staticLight.js) and no screen-space AO; «Осмотреть» keeps its full
@@ -112,6 +114,12 @@ export class QualityManager {
 
   get profile() { return QUALITY[this.key]; }
 
+  /** What the current context asks for. */
+  get wanted() {
+    const P = this.profile;
+    return this.ctx === 'shoe' ? { ...P.inspect, ao: P.baked ? null : P.inspect.ao } : P[this.ctx];
+  }
+
   /** Lights and materials arrive after the renderer: hand them over once built. */
   attach({ sun, light, large = [] }) {
     this.sun = sun;
@@ -132,7 +140,7 @@ export class QualityManager {
 
   onChange(f) { this.listeners.add(f); }
 
-  /** 'walk' or 'inspect'; with a delay (s) for the length of the flight there. */
+  /** 'walk', 'inspect' or 'shoe'; with a delay (s) for the length of the flight there. */
   setContext(ctx, delay = 0) {
     if (ctx === this.ctx && !this.pending) return;
     this.pending = { ctx, t: delay };
@@ -168,12 +176,13 @@ export class QualityManager {
   }
 
   applyContext(force) {
-    const c = this.profile[this.ctx];
+    const c = this.wanted;
     // where the walk has no AO of its own, it holds the settings of «Осмотреть» ready (and warmed up)
     const cut = this.rung.ao, base = c.ao ?? this.profile.inspect.ao;
     const ao = cut ? { ...base, samples: Math.min(base.samples, cut.samples), denoise: Math.min(base.denoise, cut.denoise) } : base;
     const aoKey = `${!!c.ao}${ao.half}${ao.samples}${ao.denoise}`;
     if (force || aoKey !== this.aoKey) { this.post.setAO(ao, { on: !!c.ao, now: force }); this.aoKey = aoKey; }
+    this.post.aoGain = this.ctx === 'shoe' ? 0.35 : 1;
     this.post.setBlur(c.blur);
     if (force) this.updateDpr(true);
     else this.wantDpr = true;
@@ -183,7 +192,7 @@ export class QualityManager {
   get rung() { return this.profile.ladder?.[this.step] ?? {}; }
 
   targetDpr() {
-    return Math.min(dev(), this.profile[this.ctx].dpr, this.rung[this.ctx] ?? Infinity);
+    return Math.min(dev(), this.wanted.dpr, this.rung[this.ctx === 'shoe' ? 'inspect' : this.ctx] ?? Infinity);
   }
 
   updateDpr(force) {

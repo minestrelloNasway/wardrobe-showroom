@@ -39,6 +39,14 @@
 
       <div class="hint" id="hint"></div>
       <button class="action" id="action" type="button"></button>
+      <!-- at the shoe wall only: whose season's pairs stand there -->
+      <div class="seasons" id="seasons" role="radiogroup" aria-label="Обувь по сезону" inert>
+        <button data-season="winter" role="radio">Зима</button>
+        <button data-season="spring" role="radio">Весна</button>
+        <button data-season="summer" role="radio">Лето</button>
+        <button data-season="autumn" role="radio">Осень</button>
+        <button class="seasons__more" id="seasons-more" title="Ещё пары этого сезона" aria-label="Ещё пары этого сезона" hidden></button>
+      </div>
 
       <nav class="dock" id="dock" aria-label="Навигация по залу">
         <div class="dock__views" id="views"></div>

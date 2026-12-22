@@ -8,7 +8,7 @@ import * as THREE from 'three';
  *
  * The arrangement is deliberately free, like a boutique: looks in loose groups by the planted beds,
  * at different distances, uneven gaps; planted beds of different shapes and sizes; the oak deck
- * around the olive is off-centre. One wall sector is kept empty for a future shoe wall.
+ * around the olive is off-centre. One wall sector is the shoe wall's.
  */
 export const DEG = Math.PI / 180;
 const polar = (a, r) => ({ x: Math.sin(a * DEG) * r, z: Math.cos(a * DEG) * r });
@@ -19,7 +19,7 @@ export const HALL = {
   PASSAGES: [90 * DEG, 270 * DEG],
 };
 
-/** Reserved for a future shoe wall: the wall opposite the entrance and the floor in front of it stay empty. */
+/** The shoe wall (see shoeWall.js) opposite the entrance; no look is meant to stand on the floor before it. */
 export const SHOE_WALL = { angle: 180 * DEG, halfSpan: 26 * DEG, rMin: 8.6 };
 
 /**

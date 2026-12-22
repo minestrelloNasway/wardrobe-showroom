@@ -64,10 +64,11 @@ export class Input {
  * Floating thumbstick for walking on touch screens. A touch anywhere in its zone (the left part of
  * the screen) puts the stick under the thumb; its base then stays there however far the thumb goes
  * (past the rim it is simply full speed in that direction), and it is gone when the thumb lifts.
- * onMove(x, y): x right, y forward, [-1, 1].
+ * onMove(x, y): x right, y forward, [-1, 1]. onTap(x, y): a quick touch that went nowhere was meant for
+ * what is behind the zone (a look, a pair of shoes in the left half of the picture).
  */
 export class FloatingStick {
-  constructor(zone, el, onMove) {
+  constructor(zone, el, onMove, onTap) {
     this.el = el;
     this.knob = el.querySelector('.joy__knob');
     this.onMove = onMove;
@@ -80,12 +81,18 @@ export class FloatingStick {
       zone.setPointerCapture?.(e.pointerId);
       const r = zone.getBoundingClientRect(); // read once a touch: nothing is laid out again while it moves
       this.cx = e.clientX; this.cy = e.clientY;
+      this.t0 = performance.now(); this.far = 0;
       el.style.transform = `translate(${this.cx - r.left}px, ${this.cy - r.top}px)`;
       el.classList.add('is-on');
       this.set(e);
     });
     zone.addEventListener('pointermove', (e) => { if (e.pointerId === this.id) this.set(e); });
-    const end = (e) => { if (e.pointerId === this.id) this.release(); };
+    const end = (e) => {
+      if (e.pointerId !== this.id) return;
+      const tap = e.type === 'pointerup' && this.far < 8 && performance.now() - this.t0 < 300;
+      this.release();
+      if (tap) onTap?.(e.clientX, e.clientY);
+    };
     zone.addEventListener('pointerup', end);
     zone.addEventListener('pointercancel', end);
   }
@@ -101,6 +108,7 @@ export class FloatingStick {
     const R = this.R;
     let x = (e.clientX - this.cx) / R, y = (e.clientY - this.cy) / R;
     const L = Math.hypot(x, y);
+    this.far = Math.max(this.far, L * R);
     if (L > 1) { x /= L; y /= L; }
     this.knob.style.transform = `translate(${x * R * 0.62}px, ${y * R * 0.62}px)`;
     // a small dead zone, then a curve that stays slow for a light tilt and opens up towards the rim

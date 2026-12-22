@@ -23,5 +23,16 @@
     {"id": "look-9", "name": "Образ 9", "style": "Стритвир", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true},
     {"id": "look-10", "name": "Образ 10", "style": "Строгое", "url": null, "format": null, "preview": null, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1, "hidePlaceholder": true}
   ],
+  "shoes": [
+    {"id": "pair-1", "name": "Пара 1", "url": null, "preview": null, "seasons": ["winter"]},
+    {"id": "pair-2", "name": "Пара 2", "url": null, "preview": null, "seasons": ["winter", "autumn"]},
+    {"id": "pair-3", "name": "Пара 3", "url": null, "preview": null, "seasons": ["winter", "autumn"]},
+    {"id": "pair-4", "name": "Пара 4", "url": null, "preview": null, "seasons": ["winter", "spring", "autumn"]},
+    {"id": "pair-5", "name": "Пара 5", "url": null, "preview": null, "seasons": ["spring", "autumn"]},
+    {"id": "pair-6", "name": "Пара 6", "url": null, "preview": null, "seasons": ["spring", "summer"]},
+    {"id": "pair-7", "name": "Пара 7", "url": null, "preview": null, "seasons": ["spring", "summer"]},
+    {"id": "pair-8", "name": "Пара 8", "url": null, "preview": null, "seasons": ["summer"]},
+    {"id": "pair-9", "name": "Пара 9", "url": null, "preview": null, "seasons": ["summer"]}
+  ],
   "scans": { "maxLoaded": 3, "loadRadius": 11, "unloadRadius": 14, "exposure": 1, "tint": "#ffffff", "followLight": 0.5 }
 }

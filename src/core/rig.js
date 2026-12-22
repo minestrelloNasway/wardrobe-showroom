@@ -6,6 +6,8 @@ const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10); // zero velocity & 
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
 
+const modeOf = (name) => (name.startsWith('podium') ? 'podium' : name.startsWith('shoe') ? 'shoe' : 'orbit');
+
 /**
  * Camera rig: orbit (around the deck or a podium), arc flights between views, cinematic drift
  * and a first-person walk. Owns the camera; main.js only calls update(dt).
@@ -14,15 +16,17 @@ const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-
  * convention (theta around +Y from +Z, phi from +Y).
  */
 export class CameraRig extends EventTarget {
-  constructor(camera, { placePosition, placeFacing, groundAt, baseFov, hallRadius = 12.15 }) {
+  constructor(camera, { placePosition, placeFacing, shoeView, shoeFront, groundAt, baseFov, hallRadius = 12.15 }) {
     super();
     this.camera = camera;
     this.hallRadius = hallRadius;
     this.podiumPosition = placePosition; // (i) => Vector3 at floor level of place i
     this.podiumAngle = placeFacing; // (i) => direction the figure faces (camera stands in front)
+    this.shoeView = shoeView; // (i, camera) => { target, theta, phi, radius } before pair i of the shoe wall, pulled out
+    this.shoeFront = shoeFront; // () => a walking pose before the shoe wall
     this.groundAt = groundAt || (() => 0);
     this.baseFov = baseFov;
-    this.mode = 'orbit'; // orbit | podium | flight | walk
+    this.mode = 'orbit'; // orbit | podium | shoe | flight | walk
     this.cinematic = false;
     this.podium = -1; // focused podium in 'podium' mode
     this.view = 'overview';
@@ -62,6 +66,7 @@ export class CameraRig extends EventTarget {
       return { target: new THREE.Vector3(0, 1.0, 0), theta: 0.0, phi: 1.39, radius: 10.4, fov: this.baseFov };
     }
     const i = Number(name.split('-')[1]);
+    if (name.startsWith('shoe')) return { ...this.shoeView(i, this.camera), fov: this.baseFov };
     const c = this.podiumPosition(i);
     // a tall portrait frame loses its top to the title and its bottom to the dock: stand a step
     // further back and aim a little lower, so the whole figure and its rug sit between them
@@ -79,6 +84,7 @@ export class CameraRig extends EventTarget {
   limitsFor(mode, view = this.view) {
     // close enough for the fabric and the shoes; a narrower (landscape phone) lens may step back further
     if (mode === 'podium') return { rMin: 1.15, rMax: Math.max(4.2, 4.0 * 42 / this.baseFov), phiMin: 1.2, phiMax: 1.62, maxH: 5.9 };
+    if (mode === 'shoe') return { rMin: 0.62, rMax: 1.8, phiMin: 0.7, phiMax: 1.5, maxH: 5.9 };
     // around the hall: under the ceiling ring, never through the olive's crown (the walls are kept by keepInside)
     return { rMin: 8.5, rMax: 14.0, phiMin: 0.95, phiMax: 1.48, maxH: 6.0 };
   }
@@ -86,7 +92,7 @@ export class CameraRig extends EventTarget {
   // ------------------------------------------------------------ flights
   flyTo(name, { duration, dest: given } = {}) {
     const dest = given ?? this.viewState(name);
-    const toMode = name.startsWith('podium') ? 'podium' : 'orbit';
+    const toMode = modeOf(name);
     this.stopCinematic(false);
     const fromPos = this.camera.position.clone();
     const fromTarget = this.currentLookTarget();
@@ -169,16 +175,18 @@ export class CameraRig extends EventTarget {
     return this.target.clone();
   }
 
+  /** Any view held by the orbit: round the hall, before a look, before a pair of shoes. */
+  get orbiting() { return this.mode === 'orbit' || this.mode === 'podium' || this.mode === 'shoe'; }
+
   orbitBy(dTheta, dPhi) {
-    if (this.mode !== 'orbit' && this.mode !== 'podium') return;
+    if (!this.orbiting) return;
     this.goal.theta += dTheta;
     this.goal.phi += dPhi;
     this.clampGoal();
   }
 
   zoomBy(factor) {
-    if (this.mode === 'walk') return;
-    if (this.mode !== 'orbit' && this.mode !== 'podium') return;
+    if (!this.orbiting) return;
     this.goal.radius *= factor;
     this.clampGoal();
   }
@@ -205,7 +213,7 @@ export class CameraRig extends EventTarget {
     this.target.lerp(this.goalTarget, 1 - Math.exp(-k * dt));
     this.fov = damp(this.fov, this.goalFov, k, dt);
     this.stateToPosition({ ...this.s, target: this.target }, this.camera.position);
-    if (this.mode !== 'podium') this.keepInside(this.camera.position, this.target);
+    if (this.mode === 'orbit') this.keepInside(this.camera.position, this.target);
     this.camera.lookAt(this.target);
     this.focus.copy(this.target);
   }
@@ -223,7 +231,7 @@ export class CameraRig extends EventTarget {
 
   // ------------------------------------------------------------ cinematic
   startCinematic() {
-    if (this.mode === 'walk' || this.mode === 'flight') { this.flyTo(this.podium >= 0 ? `podium-${this.podium}` : 'overview'); this.pendingCinematic = true; return; }
+    if (this.mode === 'walk' || this.mode === 'flight' || this.mode === 'shoe') { this.flyTo(this.podium >= 0 ? `podium-${this.podium}` : 'overview'); this.pendingCinematic = true; return; }
     this.cinematic = true;
     this.cine = { t: 0, w: 0, base: { ...this.goal } };
     this.dispatchEvent(new Event('cinematic'));
@@ -347,7 +355,7 @@ export class CameraRig extends EventTarget {
     if (f === this.baseFov) return;
     this.baseFov = f;
     if (this.mode === 'walk') this.fov = this.goalFov = this.walkFov();
-    else if (this.mode === 'orbit' || this.mode === 'podium') this.refit();
+    else if (this.orbiting) this.refit();
     else if (this.flight) { // mid-flight: land on the new framing
       this.flight.fov1 = this.flight.toMode === 'walk' ? this.walkFov() : f;
       this.flight.refit = this.flight.toMode !== 'walk';
@@ -422,20 +430,20 @@ export class CameraRig extends EventTarget {
     this.dispatchEvent(new CustomEvent('arrive', { detail: { name: 'walk', mode: 'walk' } }));
   }
 
-  /** «Осмотреть»: remember where the visitor stood, then come up to the look. */
-  inspect(i) {
+  /** «Осмотреть» a look, or a pair taken off the shoe wall: remember where the visitor stood, then come up to it. */
+  inspect(i, kind = 'podium') {
     if (this.mode === 'walk') {
       const g = this.walk.glide; // tapped on the way: «Назад» lands where the walk was heading
       this.walkReturn = g ? { pos: g.to.pos.clone(), yaw: g.to.yaw, pitch: g.to.pitch } : this.currentWalkPose();
       this.walk.glide = null;
     }
-    this.flyTo(`podium-${i}`);
+    this.flyTo(`${kind}-${i}`);
   }
 
-  /** «Назад» from «Осмотреть»: on foot again, where the visitor stood (or a step in front of the look). */
+  /** «Назад» from «Осмотреть» or a pair: on foot again, where the visitor stood (or a step in front of it). */
   back() {
     const i = this.podium;
-    const pose = this.walkReturn ?? (i >= 0 ? this.walkPoseFor(i) : this.entrancePose());
+    const pose = this.walkReturn ?? (this.mode === 'shoe' ? this.shoeFront() : i >= 0 ? this.walkPoseFor(i) : this.entrancePose());
     this.flyToWalk(pose, { duration: 1.1 });
   }
 
@@ -574,7 +582,7 @@ export class CameraRig extends EventTarget {
   jumpTo(name) {
     const d = this.viewState(name);
     this.view = name;
-    this.mode = name.startsWith('podium') ? 'podium' : 'orbit';
+    this.mode = modeOf(name);
     this.podium = this.mode === 'podium' ? Number(name.split('-')[1]) : -1;
     this.target.copy(d.target); this.goalTarget.copy(d.target);
     this.s = { theta: d.theta, phi: d.phi, radius: d.radius };

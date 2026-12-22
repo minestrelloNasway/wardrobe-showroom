@@ -3,10 +3,11 @@ import { DEFAULT_PLACES, MAX_PLACES, resolvePlace } from '../scene/layout.js';
 import { resolveStyle } from '../scene/styles.js';
 
 /**
- * config.json -> { title, season, places[], looks[] }.
+ * config.json -> { title, season, places[], looks[], shoes[] }.
  *
  * places: where figures stand in the hall (at most MAX_PLACES); each may name the look it shows.
  * looks:  the whole collection; any look can be put on any place from the «Коллекция» panel.
+ * shoes:  the pairs of the shoe wall; each stands there only in its own seasons.
  * The visitor's own arrangement is kept in localStorage on top of the config.
  */
 export const SEASONS = ['winter', 'spring', 'summer', 'autumn'];
@@ -76,9 +77,36 @@ export function normalizeConfig(raw) {
     followLight: num(sc.followLight, 0.5, 0, 1), // how much scans follow the hall's light (0 = as shot)
   };
 
-  const cfg = { title: raw.title || 'Гардероб', season, places, looks, scans };
+  const cfg = { title: raw.title || 'Гардероб', season, places, looks, shoes: normalizeShoes(raw.shoes), scans };
   cfg.defaultAssignment = defaultAssignment(cfg);
   return cfg;
+}
+
+const SEASON_WORDS = { зима: 'winter', весна: 'spring', лето: 'summer', осень: 'autumn', fall: 'autumn' };
+
+/** The pairs of the shoe wall. No `seasons`: all year round. `preview` is a light splat file, `url` the full scan. */
+function normalizeShoes(raw) {
+  const seen = new Set();
+  return (Array.isArray(raw) ? raw : []).filter(Boolean).map((p, i) => {
+    let id = String(p.id ?? `pair-${i + 1}`);
+    while (seen.has(id)) id += '′';
+    seen.add(id);
+    const listed = [].concat(p.seasons ?? []).map((v) => { const w = String(v).trim().toLowerCase(); return SEASON_WORDS[w] ?? w; });
+    const seasons = SEASONS.filter((v) => listed.includes(v));
+    if (listed.some((v) => !SEASONS.includes(v))) console.warn(`config.json: у пары "${id}" неизвестный сезон (${p.seasons}), бывают ${SEASONS.join(', ')}`);
+    const url = scanUrl(p.url, id);
+    let preview = scanUrl(p.preview, id);
+    if (preview && !/\.(spz|ply|splat|ksplat)([?#]|$)/i.test(preview)) {
+      console.warn(`config.json: у пары "${id}" preview должен быть лёгким сканом (.spz или .ply), в нише останется нейтральная пара: ${preview}`);
+      preview = null;
+    }
+    const turn = Array.isArray(p.rotation) ? p.rotation : [];
+    return {
+      id, name: p.name || `Пара ${i + 1}`, url, preview, seasons: seasons.length ? seasons : [...SEASONS],
+      rotation: [0, 1, 2].map((k) => num(turn[k], 0, -360, 360)), scale: num(p.scale, 1, 0.001, 1000),
+      exposure: num(p.exposure, 1, 0.1, 4), tint: colour(p.tint),
+    };
+  });
 }
 
 /** Place index -> look id (or null). Explicit config entries first, then free looks in order. */
@@ -137,6 +165,6 @@ function scanUrl(v, id) {
   if (v == null || v === '') return null;
   const u = String(v).trim();
   if (/^https:\/\//i.test(u) || !/^[a-z][a-z0-9+.-]*:|^\/\//i.test(u)) return u;
-  console.warn(`config.json: у образа "${id}" адрес скана должен быть путём на сайте или https://, пропускаю: ${u}`);
+  console.warn(`config.json: у "${id}" адрес скана должен быть путём на сайте или https://, пропускаю: ${u}`);
   return null;
 }
