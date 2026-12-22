@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Batch, box, planarUVxz, flatRing, cylinderShell, edgeFollowUV, smoothOutline, innerEdge, bentBand } from './geo.js';
-import { Skirts, footRadius } from './skirts.js';
+import { Skirts, footOf } from './skirts.js';
 import { generateOlive, generateTopiary, mulberry32 } from './trees.js';
 import { addFoliageShading, addSightFade } from './foliage.js';
 import { addMacroVariation, patchShader } from './materials.js';
@@ -273,16 +273,19 @@ export async function buildPark(M, F) {
   const bowlGroup = bowl && recolourPot(bowl.scene);
   const R = ATRIUM.R_WALL;
   const BAYS = ATRIUM.BAYS;
-  const urnFoot = urnGroup ? footRadius(urnGroup) : 0;
+  const urnFoot = urnGroup ? footOf(urnGroup) : null;
   const placeOnFloor = (src, a, r, s, rot) => {
     const g = src.clone(); g.position.set(Math.sin(a) * r, 0, Math.cos(a) * r); g.scale.setScalar(s); g.rotation.y = rot; root.add(g);
     obstacles.push({ x: g.position.x, z: g.position.z, r: 0.42 });
-    skirts.circle(g.position.x, g.position.z, urnFoot * s, { width: 0.42, alpha: 0.34 });
+    const f = urnFoot, c = Math.cos(rot) * s, n = Math.sin(rot) * s; // the foot's middle, turned and scaled with it
+    skirts.circle(g.position.x + f.x * c + f.z * n, g.position.z - f.x * n + f.z * c, f.r * s, { width: 0.42, alpha: 0.34 });
   };
   for (const bay of urnGroup ? [4, 12] : []) {
     const a = (bay / BAYS) * Math.PI * 2;
     placeOnFloor(urnGroup, a - 0.17, R - 1.05, 1.55, bay);
     placeOnFloor(urnGroup, a + 0.17, R - 1.05, 1.55, bay + 1);
+    // one more at the far end of the passage, before the stone (nobody gets that far: no obstacle needed)
+    placeOnFloor(urnGroup, a + 0.045, R + 6.6, 1.5, bay + 2.4);
   }
   for (const bay of bowlGroup ? [2, 11, 14] : []) {
     const a = (bay / BAYS) * Math.PI * 2, r = R - 0.95;

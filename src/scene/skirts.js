@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { offsetPolygon } from './layout.js';
 
-const WARM = [1.0, 0.54, 0.24]; // linear; about 2700 K as an eye used to daylight sees it, a touch warmer than the lines of light in the walls
+export const WARM = [1.0, 0.54, 0.24]; // linear; about 2700 K as an eye used to daylight sees it, a touch warmer than the lines of light in the walls
 
 /**
  * Soft contact shading where things stand on the floor: the planter on the deck, the beds,
@@ -33,7 +33,24 @@ export class Skirts {
   }
 
   /** What a vertex adds to the picture (rgb) and how much of the picture it keeps (a): shade `dark`, warm light `lit`. */
-  shade(dark, lit) { return [...this.tint.map((t, i) => t * dark + WARM[i] * lit), 1 - dark]; }
+  shade(dark, lit, colour = WARM) { return [...this.tint.map((t, i) => t * dark + colour[i] * lit), 1 - dark]; }
+
+  /**
+   * Baked light and shade on any flat or bent face: `at(u, v)` gives its points (Vector3, a few millimetres off
+   * the face, u x v facing out), `f(u, v)` what falls there as [shade, light]; `colour` of the light, linear.
+   */
+  surface(at, nu, nv, f, colour = WARM) {
+    const P = [], C = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      P.push(at(i / nu, j / nv).toArray());
+      C.push(this.shade(...f(i / nu, j / nv), colour));
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+      const a = j * (nu + 1) + i, b = a + 1, c = b + nu + 1, d = c - 1;
+      for (const k of [a, b, c, a, c, d]) { this.pos.push(...P[k]); this.col.push(...C[k]); }
+    }
+    return this;
+  }
 
   /**
    * Hidden light round a closed outline: `rows` of [offset outwards, height, shade, light], joined into one
@@ -138,19 +155,20 @@ export class Skirts {
   }
 }
 
-/** Radius of a model's foot (the widest point of its lowest 4 cm around its centre line), for a model not yet placed. */
-export function footRadius(object) {
+/** A model's foot, from its lowest 4 cm: { x, z, r } before it is placed (its middle need not be the model's origin). */
+export function footOf(object) {
   object.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(object);
-  const c = box.getCenter(new THREE.Vector3()), v = new THREE.Vector3();
-  let r = 0;
+  const y0 = new THREE.Box3().setFromObject(object).min.y, v = new THREE.Vector3(), foot = new THREE.Box2(), p2 = new THREE.Vector2(), pts = [];
   object.traverse((o) => {
     if (!o.isMesh) return;
     const p = o.geometry.attributes.position;
     for (let i = 0; i < p.count; i++) {
       v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld);
-      if (v.y < box.min.y + 0.04) r = Math.max(r, Math.hypot(v.x - c.x, v.z - c.z));
+      if (v.y < y0 + 0.04) { foot.expandByPoint(p2.set(v.x, v.z)); pts.push(v.x, v.z); }
     }
   });
-  return r;
+  const c = foot.getCenter(new THREE.Vector2());
+  let r = 0;
+  for (let i = 0; i < pts.length; i += 2) r = Math.max(r, Math.hypot(pts[i] - c.x, pts[i + 1] - c.y));
+  return { x: c.x, z: c.y, r };
 }

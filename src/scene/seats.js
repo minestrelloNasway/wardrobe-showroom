@@ -8,6 +8,7 @@ export const SEAT = {
   REACH: 0.9, // m from the rim
   EYE: 1.15, // m above the floor
   FACING: 0.64, // cosine: the rim has to be roughly ahead
+  INTO_HALL: 0.5, // cosine to the hall's centre: past 60 degrees from it a phone shows little but wall
 };
 
 const HEAD = 0.05; // the head is over the rim's outer edge, clear of the shrubs behind
@@ -77,6 +78,7 @@ function branchesNear(x, z, trees) {
 /**
  * The seated pose at a seat from seatInReach(): the direction with the most open hall in front,
  * looks in sight at a comfortable distance, no branch across the view, and no more of a turn from straight out than it is worth.
+ * `open`: even so it may only have the wall to look at (the rims on the wall's side): then it is not worth a seat.
  */
 export function seatPose(seat, { beds, looks, obstacles, trees }) {
   const x = seat.x + seat.nx * HEAD, z = seat.z + seat.nz * HEAD;
@@ -106,7 +108,7 @@ export function seatPose(seat, { beds, looks, obstacles, trees }) {
       else if (d < 9 && openDistance(x, z, dx / d, dz / d, beds, []) > d) seen++;
     }
     score += Math.min(2, seen) * 1.3;
-    if (!best || score > best.score) best = { score, yaw };
+    if (!best || score > best.score) best = { score, yaw, inward };
   }
-  return { x, z, y: SEAT.EYE, yaw: best.yaw, pitch: -0.02 };
+  return { x, z, y: SEAT.EYE, yaw: best.yaw, pitch: -0.02, open: best.inward >= SEAT.INTO_HALL };
 }

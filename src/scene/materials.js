@@ -169,8 +169,6 @@ export function createMaterials() {
   M.neon = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.66, 0.36).multiplyScalar(3.4), fog: false, side: THREE.DoubleSide });
   M.neonSoft = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.7, 0.42).multiplyScalar(2.2), side: THREE.DoubleSide });
   M.downlight = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.9, 0.78).multiplyScalar(6.0) });
-  // Far end of the passages: soft bright daylight of the rest of the mall
-  M.daylight = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.0, 0.97, 0.92).multiplyScalar(2.2) });
 
   M.glass = createGlassMaterial();
   M.balustradeGlass = createGlassMaterial({ base: 0.07, tint: 0xdfe9e6 });

@@ -609,7 +609,7 @@ function hop(pose) {
 
 /**
  * The one button: «Осмотреть» when a look is close and in front; «Назад» while looking at one;
- * «Сесть» after standing still by a bed's oak rim, facing it (a look nearby comes first); «Встать» there.
+ * «Сесть» after standing still by a bed's oak rim, facing it, if it looks into the hall (a look nearby comes first); «Встать» there.
  */
 let restedFor = 0;
 const LABELS = { back: '<i aria-hidden="true">←</i> Назад', sit: 'Сесть', stand: 'Встать' };
@@ -632,7 +632,7 @@ function updateAction(dt) {
       if (d < bestD && (dx * fx + dz * fz) / d > 0.6) { best = i; bestD = d; }
     });
     if (best >= 0) next = { kind: 'inspect', i: best };
-    else if (restedFor >= 0.6 && seatInReach(w.pos, w.yaw, app.park.beds)) next = { kind: 'sit' };
+    else if (restedFor >= 0.6 && seatHere()) next = { kind: 'sit' };
   }
   const key = next ? `${next.kind}${next.i ?? ''}` : '';
   if (key === app.actionKey) return;
@@ -655,9 +655,22 @@ function doAction() {
   else if (a.kind === 'back') rig.back();
   else if (a.kind === 'stand') rig.stand();
   else {
-    const seat = seatInReach(w.pos, w.yaw, app.park.beds);
-    if (seat) rig.sit(seatPose(seat, { beds: app.park.beds, obstacles: app.park.obstacles, trees: app.park.trees, looks: app.places.filter((p) => p.lookId).map((p) => p.centre) }));
+    const pose = seatHere();
+    if (pose) rig.sit(pose);
   }
+}
+
+/** The pose one would sit in from here, or null: no rim ahead, or nothing but the wall to look at from it. */
+let seatKnown = null; // worked out once for where one stands
+function seatHere() {
+  const w = app.rig.walk, { beds, obstacles, trees } = app.park;
+  const seat = seatInReach(w.pos, w.yaw, beds);
+  if (!seat) return null;
+  if (!seatKnown || Math.hypot(seatKnown.x - seat.x, seatKnown.z - seat.z) > 0.01) {
+    const looks = app.places.filter((p) => p.lookId).map((p) => p.centre);
+    seatKnown = { x: seat.x, z: seat.z, pose: seatPose(seat, { beds, obstacles, trees, looks }) };
+  }
+  return seatKnown.pose.open ? seatKnown.pose : null;
 }
 
 // walking: keep out of the beds, the figures, the planter, urns, bowls and the walls (rugs are walkable)

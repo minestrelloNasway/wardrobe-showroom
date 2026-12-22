@@ -86,14 +86,23 @@ export function buildAtrium(M) {
       const proud = 0.008;
       solid.add(M.bronze, L(box(ow + 0.16, 0.08 + proud, 0.36), 0, oh + 0.04 - proud / 2, -0.13));
       for (const k of [-1, 1]) solid.add(M.bronze, L(box(0.08 + proud, oh, 0.36), k * (ow / 2 + 0.04 - proud / 2), oh / 2, -0.13));
-      // corridor: floor, walls, ceiling, a soft light line, bright far end
-      const fl = box(ow, 0.02, depth); planarUVxz(fl, 2.4);
-      solid.add(floorMat, L(fl, 0, -0.014, -depth / 2 - 0.3)); // 4 mm under the hall's floor, which runs on over the threshold
-      solid.add(M.plaster, L(box(0.1, oh, depth, 2), -ow / 2 - 0.05, oh / 2, -depth / 2 - 0.3));
-      solid.add(M.plaster, L(box(0.1, oh, depth, 2), ow / 2 + 0.05, oh / 2, -depth / 2 - 0.3));
-      solid.add(M.plaster, L(box(ow, 0.1, depth, 2), 0, oh + 0.05, -depth / 2 - 0.3));
-      lights.add(M.neonSoft, L(box(0.05, 0.01, depth - 0.6), 0, oh - 0.006, -depth / 2 - 0.3));
-      lights.add(M.daylight, L(new THREE.PlaneGeometry(ow, oh), 0, oh / 2, -depth - 0.25));
+      // corridor: a stone wall at its end, where it turns aside towards daylight (the visitor's right in both),
+      // and one warm line that runs along the ceiling and down that wall
+      const z0 = -0.3, z1 = z0 - depth, turn = 2.2, side2 = 1.7;
+      const paving = (w, d, x, z) => { // 4 mm under the hall's floor, which runs on over the threshold
+        const g = new THREE.PlaneGeometry(w, d, 4, Math.round(d)).rotateX(-Math.PI / 2);
+        solid.add(floorMat, L(planarUVxz(g, 2.4), x, -0.004, z));
+      };
+      paving(ow, depth, 0, (z0 + z1) / 2);
+      paving(side2, turn, ow / 2 + side2 / 2, z1 + turn / 2);
+      solid.add(M.plaster, L(box(0.1, oh, depth, 2), -ow / 2 - 0.05, oh / 2, (z0 + z1) / 2));
+      solid.add(M.plaster, L(box(0.1, oh, depth - turn, 2), ow / 2 + 0.05, oh / 2, z0 - (depth - turn) / 2));
+      solid.add(M.plaster, L(box(0.1, oh, turn, 2), ow / 2 + side2 + 0.05, oh / 2, z1 + turn / 2));
+      solid.add(M.plaster, L(box(ow + side2, 0.1, depth, 2), side2 / 2, oh + 0.05, (z0 + z1) / 2));
+      solid.add(wallMat, L(box(ow + side2 + 0.1, oh + 0.03, 0.1, 5.0), side2 / 2, oh / 2 - 0.015, z1 - 0.05)); // its foot goes under the floor
+      lights.add(M.neonSoft, L(box(0.05, 0.01, depth), 0, oh - 0.006, (z0 + z1) / 2));
+      lights.add(M.neonSoft, L(box(0.05, oh, 0.01), 0, oh / 2, z1 + 0.007));
+      corridorLight(skirts, m, { ow, oh, z0, z1, turn, side2 });
       continue;
     }
 
@@ -183,6 +192,36 @@ export function buildAtrium(M) {
   upperGroup.traverse((o) => o.layers.set(UPPER_LAYER)); // not in the sun's sharp shadow map, only in the soft one
   root.add(solidGroup, lightGroup, upperGroup, dome, skirts.build());
   return { root, dome, domeBase, materials: { wallMat, floorMat } };
+}
+
+const DAY = [1.0, 0.93, 0.83]; // linear: the daylight round the corner
+
+/**
+ * The end of a passage, baked: daylight comes in from the side, strongest on the wall it turns to and
+ * dying away along the stone; the corridor is a touch darker where it is deep, and shaded in its corners.
+ */
+function corridorLight(skirts, m, { ow, oh, z0, z1, turn, side2 }) {
+  const P = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(m);
+  const x0 = -ow / 2, x1 = ow / 2, x2 = x1 + side2, e = 0.004;
+  const edge = (d, w) => Math.exp(-d / w);
+  const deep = (z) => THREE.MathUtils.smoothstep(z0 - z, 0, z0 - z1);
+  // the stone: light from the right, the foot and the far corner in shade, a warm halo along the line
+  skirts.surface((u, v) => P(x0 + (x2 - x0) * u, oh * v, z1 + e), 44, 10, (u, v) => {
+    const x = x0 + (x2 - x0) * u, y = oh * v, day = Math.exp(-(x2 - x) / 2.1);
+    return [0.42 * (1 - day) + 0.16 * edge(y, 0.25) + 0.1 * edge(x - x0, 0.3), 0.02 + 0.3 * day * (0.75 + 0.25 * v)];
+  }, DAY);
+  skirts.surface((u, v) => P(-0.55 + 1.1 * u, oh * v, z1 + 2 * e), 16, 4, (u) => [0, 0.16 * edge(Math.abs(u - 0.5) * 1.1, 0.13) * (1 - Math.abs(2 * u - 1))]);
+  // the wall it turns to, in the light
+  skirts.surface((u, v) => P(x2 - e, oh * v, z1 + turn * (1 - u)), 8, 6, (u, v) => [0.08 * edge(oh * v, 0.3), 0.3 * (0.8 + 0.2 * v)], DAY);
+  // floor and ceiling: into the dusk of the corridor, then a pool of that light across the floor
+  skirts.surface((u, v) => P(x0 + (x2 - x0) * u, 0.0015, z0 + (z1 - z0) * v), 20, 24, (u, v) => {
+    const x = x0 + (x2 - x0) * u, z = z0 + (z1 - z0) * v, day = Math.exp(-(x2 - x) / 1.7) * edge(Math.max(0, z - z1 - turn), 0.9);
+    if (x > x1 + 1e-3 && z > z1 + turn + 0.3) return [0, 0];
+    return [0.34 * deep(z) * (1 - day), 0.2 * day];
+  }, DAY);
+  skirts.surface((u, v) => P(x0 + ow * (1 - u), oh - e, z0 + (z1 - z0) * v), 4, 10, (u, v) => [0.3 * deep(z0 + (z1 - z0) * v), 0]);
+  skirts.surface((u, v) => P(x0 + e, oh * v, z1 + (z0 - z1) * u), 12, 6, (u, v) => [0.3 * deep(z1 + (z0 - z1) * u) + 0.08 * edge(oh * v, 0.3), 0.03 * edge((z0 - z1) * u, 2)], DAY);
+  skirts.surface((u, v) => P(x1 - e, oh * v, z0 + (z1 + turn - z0) * u), 10, 6, (u, v) => [0.34 * deep(z0 + (z1 + turn - z0) * u) + 0.08 * edge(oh * v, 0.3), 0]);
 }
 
 function flatRingDown(rIn, rOut, y) {
