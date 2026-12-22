@@ -128,6 +128,10 @@ export function createFoliageMaterials() {
   // boxwood: denser, glossier, barely moves
   const boxwood = leaves.clone();
   boxwood.roughness = 0.42;
+  // only the near side of a ball is drawn: along its outline the backs of the far cards, lit from inside the
+  // shrub and then darkened again by the AO, made a black rim. Both sides still cast the shadow
+  boxwood.side = THREE.FrontSide;
+  boxwood.shadowSide = THREE.DoubleSide;
   addFoliageShading(boxwood, { flexAttr: true, translucency: 0.25, amp: 0.25 });
   // inside a ball, seen through its leaves and always in their shade: leaf green too, mottled leaf by leaf
   // (a near-black core used to show through as holes)
