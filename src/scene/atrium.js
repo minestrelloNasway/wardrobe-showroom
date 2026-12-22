@@ -4,6 +4,7 @@ import { globalUniforms, addMacroVariation, addSlabVariation } from './materials
 import { HALL } from './layout.js';
 import { UPPER_LAYER } from './lighting.js';
 import { Skirts } from './skirts.js';
+import { addShoeWall, withBakedLight } from './shoeWall.js';
 
 /**
  * A compact rotunda atrium: travertine floor, 16 wall bays (piers with vertical light lines,
@@ -19,9 +20,9 @@ export const ATRIUM = {
   BAYS: 16,
 };
 
-// bay layout, index 0 faces +Z (the default camera looks from +Z)
+// bay layout, index 0 faces +Z (the default camera looks from +Z); 'shoes' stands at SHOE_WALL.angle
 const LAYOUT = ['oak', 'store', 'stone', 'store', 'passage', 'store', 'stone', 'store',
-  'oak', 'store', 'stone', 'store', 'passage', 'store', 'stone', 'store'];
+  'shoes', 'store', 'stone', 'store', 'passage', 'store', 'stone', 'store'];
 
 export function buildAtrium(M) {
   const { R_WALL, WALL_H, R_DRUM, DRUM_H, DOME_H, BAYS } = ATRIUM;
@@ -33,7 +34,8 @@ export function buildAtrium(M) {
   // everything above the walls (ceiling ring, drum, dome frame): it casts its own soft shadow, see lighting.js
   const upper = new Batch();
 
-  const wallMat = withWallWash(addSlabVariation(addMacroVariation(M.stone.clone(), { scale: 0.2, amount: 0.06, desat: 0.45 }), { amount: 0.06 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
+  const wallMat = withBakedLight(withWallWash(addSlabVariation(addMacroVariation(M.stone.clone(), { scale: 0.2, amount: 0.06, desat: 0.45 }), { amount: 0.06 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H }));
+  withBakedLight(M.oakSlat);
   const plasterWall = withWallWash(addMacroVariation(M.plaster.clone(), { scale: 0.35, amount: 0.035 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
   const floorMat = withFloorPools(M.floor, { r: R_WALL - 1.1, bays: BAYS });
 
@@ -54,6 +56,7 @@ export function buildAtrium(M) {
   const chord = 2 * R_WALL * Math.sin(half);
   const pierW = 0.62;
   const openW = chord - pierW;
+  let shoeBay = null; // the shoe wall's frame
 
   for (let i = 0; i < BAYS; i++) {
     const ang = (i / BAYS) * Math.PI * 2;
@@ -111,7 +114,11 @@ export function buildAtrium(M) {
     // soft contact shading along the foot of the bay, running out round the piers
     skirts.strip(m, -chord / 2 - 0.25, chord / 2 + 0.25, type === 'store' ? 0.14 : 0.05, { alpha: 0.2 });
 
-    if (type === 'store') {
+    if (type === 'shoes') {
+      const sw = openW - 0.4;
+      addShoeWall({ M, stone: wallMat, solid, skirts, m, slats: { sw, sh: WALL_H - 0.6, count: Math.floor(sw / 0.09) } });
+      shoeBay = m;
+    } else if (type === 'store') {
       const gw = openW - 0.7, gh = 3.6, y0 = 0.25;
       // bronze vitrine frame and reeded glass glowing from within
       const k = 0.75 + 0.25 * Math.abs(Math.sin(i * 12.9898) % 1);
@@ -191,7 +198,7 @@ export function buildAtrium(M) {
   const upperGroup = upper.build({ name: 'atrium-upper' });
   upperGroup.traverse((o) => o.layers.set(UPPER_LAYER)); // not in the sun's sharp shadow map, only in the soft one
   root.add(solidGroup, lightGroup, upperGroup, dome, skirts.build());
-  return { root, dome, domeBase, materials: { wallMat, floorMat } };
+  return { root, dome, domeBase, shoeBay, materials: { wallMat, floorMat } };
 }
 
 const DAY = [1.0, 0.93, 0.83]; // linear: the daylight round the corner

@@ -26,6 +26,8 @@ import { buildPark } from './scene/park.js';
 import { buildPlaces, PLACE, spotUniforms, setPlaceLook, withPlaceAccent } from './scene/places.js';
 import { Atmosphere, STYLES } from './scene/styles.js';
 import { ScanManager } from './scene/splats.js';
+import { ShoeWall } from './scene/shoes.js';
+import { keepOffShoeWall } from './scene/shoeWall.js';
 import { PerfHud, onTripleTap } from './core/hud.js';
 import { seatInReach, seatPose } from './scene/seats.js';
 import { HALL, PLANTER, SHOE_WALL, groundAt, deckOutline, pointInPolygon, closestOnPolygon } from './scene/layout.js';
@@ -121,7 +123,9 @@ async function init() {
   const { sun, hemi, upper } = setupLighting(scene);
   app.sun = sun;
   app.M = M;
-  scene.add(buildAtrium(M).root);
+  const atrium = buildAtrium(M);
+  app.shoes = new ShoeWall({ M, bay: atrium.shoeBay });
+  scene.add(atrium.root, app.shoes.root);
   const F = createFoliageMaterials();
   const config = await configP;
   app.config = config;
@@ -175,7 +179,7 @@ async function init() {
   renderer.render(scene, camera);
   renderer.setRenderTarget(null);
   light.bakeAll();
-  light.buildVolume((o) => /^(place|figure)/.test(o.parent?.name || ''));
+  light.buildVolume((o) => /^(place|figure|shoes)/.test(o.parent?.name || ''));
   await gpuDone(renderer);
   progress.set('light', 0.4);
   for (let b = 0; b < 2; b++) { env.bounce(); await gpuDone(renderer); progress.set('light', 0.4 + 0.3 * (b + 1)); }
@@ -682,6 +686,7 @@ function collide(pos) {
   };
   const r = Math.hypot(pos.x, pos.z);
   if (r > HALL.WALK_R) { pos.x *= HALL.WALK_R / r; pos.z *= HALL.WALK_R / r; }
+  keepOffShoeWall(pos, app.shoes.toBay, app.shoes.toHall);
   pushCircle(0, 0, PLANTER.R);
   for (const p of app.places) if (p.lookId) pushCircle(p.centre.x, p.centre.z, 0.3);
   for (const o of app.park.obstacles) pushCircle(o.x, o.z, o.r);
