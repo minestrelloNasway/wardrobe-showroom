@@ -80,7 +80,8 @@ export function addFoliageShading(material, { flexAttr = false, heightRef = 1, t
         ${SIGHT_GLSL}
         #ifdef USE_MAP
         {
-          vec2 tuv = vMapUv * vec2(textureSize(map, 0));
+          // counted in the texels of the 1K atlas: «Ultra» has a 2K one, and its crowns must not come out fuller
+          vec2 tuv = vMapUv * vec2(min(textureSize(map, 0), 1024));
           vec2 dx = dFdx(tuv), dy = dFdy(tuv);
           float lod = 0.5 * log2(max(dot(dx, dx), dot(dy, dy)));
           diffuseColor.a *= 1.0 + max(lod, 0.0) * 0.32;

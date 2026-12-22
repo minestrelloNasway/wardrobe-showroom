@@ -1,11 +1,15 @@
 // Generates the foliage texture atlas used by the procedural trees and topiary:
 //   rows 0-1: olive sprigs (two variants, 4:1), rows 2-3: boxwood leaf clusters (two 512x512 tiles).
 // Rendered with 2x supersampling; outputs colour+alpha and a tangent-space normal map as WebP.
+//   node scripts/build-foliage.mjs        1024 px: foliage_{diff,nor}.webp
+//   node scripts/build-foliage.mjs 2048   the same drawing, leaf for leaf, at twice the size, for «Ultra»: foliage2k_*
 import sharp from 'sharp';
 import fs from 'node:fs';
 
-const W = 1024, H = 1024, SS = 2;
-const w = W * SS, h = H * SS;
+const W = Number(process.argv[2]) || 1024, H = W, OUT = W === 1024 ? 'foliage' : `foliage${W / 1024}k`;
+const DOWN = 2; // supersampling
+const SS = DOWN * (W / 1024); // the drawing below is laid out in the pixels of the 1024 atlas
+const w = W * DOWN, h = H * DOWN;
 const col = new Float32Array(w * h * 3);
 const alpha = new Float32Array(w * h);
 const height = new Float32Array(w * h); // for the normal map
@@ -45,7 +49,7 @@ function leaf(x0, y0, ang, len, wid, base, { curve = 0.12, under = false, shape 
     const rib = shape === 'lance' ? Math.exp(-vn * vn * 60) * (under ? 0.12 : 0.18) : Math.exp(-vn * vn * 80) * 0.035;
     const edge = 1 - 0.25 * Math.pow(Math.abs(vn), 3);
     const grad = 0.85 + 0.25 * u;
-    const n = 0.9 + 0.2 * vnoise(x * 0.05, y * 0.05);
+    const n = 0.9 + 0.2 * vnoise(x * 0.1 / SS, y * 0.1 / SS);
     const k = edge * grad * n * tint;
     col[i * 3] = Math.min(1, base[0] * k + rib);
     col[i * 3 + 1] = Math.min(1, base[1] * k + rib);
@@ -124,14 +128,14 @@ function boxwood(tileX) {
 boxwood(0);
 boxwood(1);
 
-// ---------- write (downsample by SS) ----------
+// ---------- write (downsample by DOWN) ----------
 const rgba = Buffer.alloc(W * H * 4);
 const nor = Buffer.alloc(W * H * 3);
 const toS = (v) => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)));
 for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   let r = 0, g = 0, b = 0, a = 0, nx = 0, ny = 0, nz = 0;
-  for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
-    const i = (y * SS + sy) * w + (x * SS + sx);
+  for (let sy = 0; sy < DOWN; sy++) for (let sx = 0; sx < DOWN; sx++) {
+    const i = (y * DOWN + sy) * w + (x * DOWN + sx);
     const ai = alpha[i];
     r += col[i * 3] * ai; g += col[i * 3 + 1] * ai; b += col[i * 3 + 2] * ai; a += ai;
     nx += nrm[i * 3]; ny += nrm[i * 3 + 1]; nz += nrm[i * 3 + 2];
@@ -140,7 +144,7 @@ for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
   const inv = a > 0 ? 1 / a : 0;
   // colours are bled (unpremultiplied) so mip-mapped edges don't go black
   rgba[o * 4] = toS(r * inv || 0.25); rgba[o * 4 + 1] = toS(g * inv || 0.3); rgba[o * 4 + 2] = toS(b * inv || 0.2);
-  rgba[o * 4 + 3] = Math.round(255 * a / (SS * SS));
+  rgba[o * 4 + 3] = Math.round(255 * a / (DOWN * DOWN));
   const l = Math.hypot(nx, ny, nz) || 1;
   nor[o * 3] = Math.round((nx / l * 0.5 + 0.5) * 255);
   nor[o * 3 + 1] = Math.round((-ny / l * 0.5 + 0.5) * 255); // GL convention (+Y up)
@@ -159,6 +163,6 @@ for (let pass = 0; pass < 6; pass++) {
   }
 }
 fs.mkdirSync('public/assets/tex', { recursive: true });
-await sharp(rgba, { raw: { width: W, height: H, channels: 4 } }).webp({ quality: 88, alphaQuality: 100, effort: 6 }).toFile('public/assets/tex/foliage_diff.webp');
-await sharp(nor, { raw: { width: W, height: H, channels: 3 } }).webp({ quality: 90, effort: 6 }).toFile('public/assets/tex/foliage_nor.webp');
-console.log('foliage atlas written');
+await sharp(rgba, { raw: { width: W, height: H, channels: 4 } }).webp({ quality: 88, alphaQuality: 100, effort: 6 }).toFile(`public/assets/tex/${OUT}_diff.webp`);
+await sharp(nor, { raw: { width: W, height: H, channels: 3 } }).webp({ quality: 90, effort: 6 }).toFile(`public/assets/tex/${OUT}_nor.webp`);
+console.log(OUT, 'atlas written');

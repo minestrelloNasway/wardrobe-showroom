@@ -27,6 +27,7 @@ done
 # HDRI sky (soft partly-cloudy midday, no ground)
 get "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/farm_field_puresky_1k.hdr" "$OUT/hdri/sky_1k.hdr"
 get "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/farm_field_puresky_2k.hdr" "$OUT/hdri/sky_2k.hdr"
+get "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/4k/farm_field_puresky_4k.hdr" "$OUT/hdri/sky_4k.hdr"
 
 # Plant models (glTF 1k)
 for id in fern_02 calathea_orbifolia_01 potted_plant_01 potted_plant_02; do

@@ -22,20 +22,25 @@ const texCache = new Map();
 /**
  * Load a texture once. `srgb` for colour maps, linear for data maps.
  * Repeat can be set per use via clone-free `texture.repeat` because we key the cache on repeat too.
+ * `texture.userData.loaded` resolves when the picture is there (never, if it cannot be had).
  */
-export function loadTexture(path, { srgb = false, repeat = [1, 1], wrap = THREE.RepeatWrapping, aniso = true } = {}) {
+export function loadTexture(path, { srgb = false, repeat = [1, 1], wrap = THREE.RepeatWrapping, aniso = true, mips = true } = {}) {
   const key = `${path}|${repeat.join(',')}|${srgb}`;
   if (texCache.has(key)) return texCache.get(key);
-  const t = textureLoader.load(assetUrl(path));
+  let ready;
+  const loaded = new Promise((r) => { ready = r; });
+  const t = textureLoader.load(assetUrl(path), ready);
+  t.userData.loaded = loaded;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.wrapS = t.wrapT = wrap;
   t.repeat.set(repeat[0], repeat[1]);
   if (aniso) t.anisotropy = maxAniso;
+  if (!mips) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; }
   texCache.set(key, t);
   return t;
 }
 
-/** Drop a texture from the cache and the GPU, so a later load fetches it afresh (4K maps leaving «Ultra»). */
+/** Drop a texture from the cache and the GPU, so a later load fetches it afresh (the large maps leaving «Ultra»). */
 export function releaseTexture(t) {
   for (const [k, v] of texCache) if (v === t) texCache.delete(k);
   t.dispose();

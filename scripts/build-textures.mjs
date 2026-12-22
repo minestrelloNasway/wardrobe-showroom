@@ -145,12 +145,16 @@ if (want('moss')) {
   console.log('tex moss');
 }
 
-// Sky: HDR -> exposure-scaled, gently compressed LDR JPEG (sRGB) at 2048x1024.
+// Sky: HDR -> exposure-scaled, gently compressed LDR JPEG (sRGB). 2048x1024 whole, the light is baked from it;
+// for «Ultra» 4096 wide with the same exposure, cut 5 degrees above the horizon: the walls hide the rest.
 if (want('sky')) {
-  const buf = fs.readFileSync(path.join(SRC, 'hdri/sky_2k.hdr'));
+  const parse = (file) => {
+    const buf = fs.readFileSync(path.join(SRC, 'hdri', file));
+    return loader.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  };
   const loader = new HDRLoader();
   loader.setDataType(THREE.FloatType);
-  const { data, width, height } = loader.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
+  const { data, width, height } = parse('sky_2k.hdr');
   // find a robust white point (99th percentile luminance)
   const lum = new Float32Array(width * height);
   for (let i = 0; i < width * height; i++) lum[i] = 0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2];
@@ -158,15 +162,20 @@ if (want('sky')) {
   const white = sorted[Math.floor(sorted.length * 0.995)];
   const median = sorted[Math.floor(sorted.length * 0.5)];
   console.log('sky white', white.toFixed(3), 'median', median.toFixed(3));
-  const out = Buffer.alloc(width * height * 3);
   const toSRGB = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
-  for (let i = 0; i < width * height; i++) {
-    for (let c = 0; c < 3; c++) {
-      let v = data[i * 4 + c] / white;
-      v = v / (1 + 0.15 * v); // soft shoulder for the brightest cloud edges
-      out[i * 3 + c] = Math.max(0, Math.min(255, Math.round(toSRGB(Math.min(v * 1.15, 1)) * 255)));
+  const write = async (px, w, h, file) => {
+    const out = Buffer.alloc(w * h * 3);
+    for (let i = 0; i < w * h; i++) {
+      for (let c = 0; c < 3; c++) {
+        let v = px[i * 4 + c] / white;
+        v = v / (1 + 0.15 * v); // soft shoulder for the brightest cloud edges
+        out[i * 3 + c] = Math.max(0, Math.min(255, Math.round(toSRGB(Math.min(v * 1.15, 1)) * 255)));
+      }
     }
-  }
-  await sharp(out, { raw: { width, height, channels: 3 } }).jpeg({ quality: 88, mozjpeg: true }).toFile(path.join(OUT, 'sky.jpg'));
-  console.log('sky.jpg');
+    await sharp(out, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 88, mozjpeg: true }).toFile(path.join(OUT, file));
+    console.log(file, w, h);
+  };
+  await write(data, width, height, 'sky.jpg');
+  const big = parse('sky_4k.hdr');
+  await write(big.data, big.width, Math.ceil((big.height * 85) / 180), 'sky4k.jpg');
 }

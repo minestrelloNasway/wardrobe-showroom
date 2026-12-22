@@ -18,6 +18,7 @@ import { compileScene, drawEverything, lookAround, gpuDone } from './core/warmup
 import { createMaterials, globalUniforms } from './scene/materials.js';
 import { ATRIUM, buildAtrium } from './scene/atrium.js';
 import { setupLighting, loadSky, EnvironmentBake, UPPER_LAYER } from './scene/lighting.js';
+import { Sky } from './scene/sky.js';
 import { StaticLight } from './scene/staticLight.js';
 import { buildShafts } from './scene/shafts.js';
 import { createFoliageMaterials, foliageUniforms } from './scene/foliage.js';
@@ -116,7 +117,7 @@ onTripleTap($('brand-title'), () => hud.toggle());
 async function init() {
   const configP = loadConfig();
   const M = createMaterials();
-  loadSky(scene);
+  const sky = new Sky(loadSky(scene));
   const { sun, hemi, upper } = setupLighting(scene);
   app.sun = sun;
   app.M = M;
@@ -143,7 +144,17 @@ async function init() {
   app.light = light;
   hud.roots.push(light); // its masks count as buffers too
   light.attach({ ground: [[M.floor], [M.oakDeck, M.deckGap, built.materials.rugMat]], shade: [[M.deckReveal, 0.45]] });
-  quality.attach({ sun, light, nearMaterials: [{ mat: M.floor, name: 'travertine4k' }, { mat: M.oakDeck, name: 'oak4k' }] });
+  quality.attach({ sun, light, large: [
+    { at: M.floor, slot: 'map', file: 'travertine4k_diff.webp', srgb: true, phone: true },
+    { at: M.floor, slot: 'normalMap', file: 'travertine4k_nor.webp' },
+    { at: M.oakDeck, slot: 'map', file: 'oak4k_diff.webp', srgb: true },
+    { at: M.oakDeck, slot: 'normalMap', file: 'oak4k_nor.webp' },
+    ...[F.leaves, F.boxwood].flatMap((at) => [
+      { at, slot: 'map', file: 'foliage2k_diff.webp', srgb: true, phone: true },
+      { at, slot: 'normalMap', file: 'foliage2k_nor.webp' },
+    ]),
+    { at: sky.map, slot: 'value', file: 'sky4k.jpg', srgb: true, phone: true, mips: false, aniso: false },
+  ] });
   progress.set('build', 1);
   while (!progress.filesDone()) await new Promise((r) => setTimeout(r, 50));
   setupRig();
@@ -169,6 +180,7 @@ async function init() {
   progress.set('light', 0.4);
   for (let b = 0; b < 2; b++) { env.bounce(); await gpuDone(renderer); progress.set('light', 0.4 + 0.3 * (b + 1)); }
   env.dispose();
+  sky.show(scene);
   // faint sunbeams from the dome (after the bake: reflections should not hold them)
   app.shafts = buildShafts({ sunDir: sun.position.clone().sub(sun.target.position), opening: { radius: ATRIUM.R_DRUM, y: ATRIUM.WALL_H + ATRIUM.DRUM_H } });
   if (!params.has('noshafts')) scene.add(app.shafts);

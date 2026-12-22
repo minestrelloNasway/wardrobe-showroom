@@ -33,7 +33,7 @@ const DESKTOP = {
     label: 'Авто', baked: false,
     walk: { dpr: 2, ao: AO_LIGHT, blur: 0 },
     inspect: { dpr: 3, ao: AO_FINE, blur: 1 },
-    shadow: 2048, tex4k: false,
+    shadow: 2048, large: false,
     // cheapest loss first: AO samples, then resolution, down to 1.75x on foot and 2x at a look
     ladder: [
       {},
@@ -47,13 +47,13 @@ const DESKTOP = {
     label: 'Обычное', baked: true,
     walk: { dpr: 2, ao: null, blur: 0 },
     inspect: { dpr: 2, ao: AO_LIGHT, blur: 1 },
-    shadow: 2048, tex4k: false,
+    shadow: 2048, large: false,
   },
   ultra: {
     label: 'Ultra', baked: false,
     walk: { dpr: 3, ao: AO_FULL, blur: 0 },
     inspect: { dpr: 3, ao: AO_FULL, blur: 1 },
-    shadow: 4096, tex4k: true,
+    shadow: 4096, large: true,
   },
 };
 
@@ -104,8 +104,8 @@ export class QualityManager {
     this.aoKey = '';
     this.sun = null;
     this.light = null;
-    this.hiTex = null; // { list: [{ mat, slot, lo, hi }] } when 4K textures are on
-    this.nearMaterials = [];
+    this.hiTex = null; // [{ at, slot, lo, hi }] while the large pictures are on
+    this.large = [];
     this.listeners = new Set();
     this.onSwitch = null; // (manual) => void: the picture's buffers are being rebuilt (the counter marks those frames)
   }
@@ -113,10 +113,10 @@ export class QualityManager {
   get profile() { return QUALITY[this.key]; }
 
   /** Lights and materials arrive after the renderer: hand them over once built. */
-  attach({ sun, light, nearMaterials = [] }) {
+  attach({ sun, light, large = [] }) {
     this.sun = sun;
     this.light = light;
-    this.nearMaterials = nearMaterials;
+    this.large = large;
     this.applyStatic();
     this.applyContext(true);
   }
@@ -150,7 +150,7 @@ export class QualityManager {
     if (this.targetDpr() < this.dpr && this.ctx === 'walk') this.updateDpr(false);
   }
 
-  /** Baked or live light, shadow map size, 4K textures: only on a manual change. */
+  /** Baked or live light, shadow map size, large pictures: only on a manual change. */
   applyStatic() {
     const P = this.profile;
     this.light?.setBaked(P.baked);
@@ -164,7 +164,7 @@ export class QualityManager {
         this.renderer.shadowMap.needsUpdate = true;
       }
     }
-    this.setHiTex(P.tex4k);
+    this.setHiTex(P.large);
   }
 
   applyContext(force) {
@@ -223,28 +223,25 @@ export class QualityManager {
   }
 
   /**
-   * 4K maps for the surfaces seen close up (travertine floor, oak deck) in «Ultra».
-   * On a phone only the floor's colour map, to stay well inside the browser's memory budget.
+   * Large pictures, in «Ultra» only: 4K for the floor and the deck seen close up, 2K for the leaves, 4K for
+   * the sky (the list is made in main.js). On a phone just those marked `phone`, to stay well inside the
+   * browser's memory budget. Each takes its place once it has arrived, never before: until then the usual one
+   * stays. Leaving «Ultra» puts the usual ones back and frees the large ones, arrived or not.
    */
   setHiTex(on) {
-    if (on && !this.hiTex && this.nearMaterials.length) {
-      const list = [];
-      for (const { mat, name } of this.nearMaterials) {
-        for (const [slot, suffix, srgb] of [['map', 'diff', true], ['normalMap', 'nor', false]]) {
-          if (isMobile && (slot !== 'map' || name !== 'travertine4k')) continue;
-          const lo = mat[slot];
-          if (!lo) continue;
-          const hi = loadTexture(`assets/tex/${name}_${suffix}.webp`, { srgb, repeat: [lo.repeat.x, lo.repeat.y], wrap: lo.wrapS });
-          hi.offset.copy(lo.offset); hi.channel = lo.channel;
-          mat[slot] = hi;
-          list.push({ mat, slot, lo, hi });
-        }
+    if (on && !this.hiTex && this.large.length) {
+      const list = this.hiTex = [];
+      for (const { at, slot, file, phone, ...how } of this.large) {
+        const lo = at[slot];
+        if (!lo || (isMobile && !phone)) continue;
+        const hi = loadTexture(`assets/tex/${file}`, { ...how, repeat: [lo.repeat.x, lo.repeat.y], wrap: lo.wrapS });
+        hi.offset.copy(lo.offset); hi.channel = lo.channel;
+        list.push({ at, slot, lo, hi });
+        hi.userData.loaded.then(() => { if (this.hiTex === list) at[slot] = hi; });
       }
-      this.hiTex = { list };
     } else if (!on && this.hiTex) {
-      for (const { mat, slot, lo, hi } of this.hiTex.list) { mat[slot] = lo; releaseTexture(hi); }
+      for (const { at, slot, lo, hi } of this.hiTex) { at[slot] = lo; releaseTexture(hi); }
       this.hiTex = null;
     }
   }
 }
-
