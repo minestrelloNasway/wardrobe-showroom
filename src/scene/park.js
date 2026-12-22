@@ -400,7 +400,7 @@ function recolourPot(scene) {
     const m = o.material;
     if (m.userData.done) return;
     m.userData.done = true;
-    if (/pot/.test(m.name)) {
+    if (/_pot$/.test(m.name)) { // the materials are potted_plant_NN_pot and potted_plant_NN_leaves
       m.color.setRGB(1.5, 1.42, 1.32);
       addMacroVariation(m, { scale: 2.0, amount: 0.03, desat: 0.92 });
       m.roughness = 0.9;
