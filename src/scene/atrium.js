@@ -81,13 +81,14 @@ export function buildAtrium(M) {
       solid.add(plasterWall, L(box(side, WALL_H, 0.3, 3.0), -chord / 2 + side / 2, WALL_H / 2, -0.15));
       solid.add(plasterWall, L(box(side, WALL_H, 0.3, 3.0), chord / 2 - side / 2, WALL_H / 2, -0.15));
       solid.add(plasterWall, L(box(ow, WALL_H - oh, 0.3, 3.0), 0, oh + (WALL_H - oh) / 2, -0.15));
-      // bronze portal frame
-      solid.add(M.bronze, L(box(ow + 0.16, 0.08, 0.36), 0, oh + 0.04, -0.13));
-      solid.add(M.bronze, L(box(0.08, oh, 0.36), -ow / 2 - 0.04, oh / 2, -0.13));
-      solid.add(M.bronze, L(box(0.08, oh, 0.36), ow / 2 + 0.04, oh / 2, -0.13));
+      // bronze portal frame, 8 mm proud of the opening all round: flush with the ends of the wall behind it
+      // the two would lie in one plane and flicker through each other
+      const proud = 0.008;
+      solid.add(M.bronze, L(box(ow + 0.16, 0.08 + proud, 0.36), 0, oh + 0.04 - proud / 2, -0.13));
+      for (const k of [-1, 1]) solid.add(M.bronze, L(box(0.08 + proud, oh, 0.36), k * (ow / 2 + 0.04 - proud / 2), oh / 2, -0.13));
       // corridor: floor, walls, ceiling, a soft light line, bright far end
       const fl = box(ow, 0.02, depth); planarUVxz(fl, 2.4);
-      solid.add(floorMat, L(fl, 0, -0.01, -depth / 2 - 0.3));
+      solid.add(floorMat, L(fl, 0, -0.014, -depth / 2 - 0.3)); // 4 mm under the hall's floor, which runs on over the threshold
       solid.add(M.plaster, L(box(0.1, oh, depth, 2), -ow / 2 - 0.05, oh / 2, -depth / 2 - 0.3));
       solid.add(M.plaster, L(box(0.1, oh, depth, 2), ow / 2 + 0.05, oh / 2, -depth / 2 - 0.3));
       solid.add(M.plaster, L(box(ow, 0.1, depth, 2), 0, oh + 0.05, -depth / 2 - 0.3));
