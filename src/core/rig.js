@@ -40,7 +40,7 @@ export class CameraRig extends EventTarget {
     // hide each one behind the paper veil. The Cinematic drift stays (the visitor starts it on purpose).
     this.reduceMotion = false;
     this.cine = { t: 0, w: 0, base: null };
-    this.walk = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, eye: 1.68, vel: new THREE.Vector3(), move: new THREE.Vector2(), keys: new Set(), glide: null, ground: 0 };
+    this.walk = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, eye: 1.68, vel: new THREE.Vector3(), move: new THREE.Vector2(), keys: new Set(), glide: null, ground: 0, seat: null };
     this.walkReturn = null; // where «Назад» returns to after «Осмотреть»
     this.focus = new THREE.Vector3(0, 1.2, 0);
     this._v = new THREE.Vector3();
@@ -109,6 +109,7 @@ export class CameraRig extends EventTarget {
       fromTarget, toTarget: dest.target.clone(), fov0: this.fov, fov1: dest.fov,
       dest, toMode, name,
     };
+    this.clearSeat();
     if (this.mode === 'walk') this.dispatchEvent(new Event('walkend'));
     this.mode = 'flight';
     this.view = name;
@@ -304,6 +305,7 @@ export class CameraRig extends EventTarget {
 
   currentWalkPose() {
     const w = this.walk;
+    if (w.seat) return { pos: w.seat.back.clone(), yaw: w.yaw, pitch: w.pitch }; // sitting: where one would stand up
     return { pos: w.pos.clone(), yaw: w.yaw, pitch: w.pitch };
   }
 
@@ -330,6 +332,7 @@ export class CameraRig extends EventTarget {
       fromTarget: this.currentLookTarget(), toTarget: toPos.clone().addScaledVector(this.poseForward(pose), 4),
       fov0: this.fov, fov1: this.walkFov(), dest: null, toMode: 'walk', name: 'walk', pose,
     };
+    this.clearSeat();
     if (this.mode === 'walk') this.dispatchEvent(new Event('walkend'));
     this.mode = 'flight';
     this.view = 'walk';
@@ -373,6 +376,7 @@ export class CameraRig extends EventTarget {
   jumpToWalk(pose) {
     this.stopCinematic(false);
     this.flight = null;
+    this.clearSeat();
     const w = this.walk;
     w.pos.copy(pose.pos); w.pos.y = 0;
     w.yaw = pose.yaw; w.pitch = pose.pitch;
@@ -442,6 +446,56 @@ export class CameraRig extends EventTarget {
     this.goalTarget.y = THREE.MathUtils.clamp(this.goalTarget.y + dy, c.y + 0.25, c.y + 1.62);
   }
 
+  // ------------------------------------------------------------ sitting (still the walk: only the feet rest)
+  /** Sit down at a pose { x, z, y (eyes), yaw, pitch }, from where the visitor stands. */
+  sit(pose, { duration = 0.8 } = {}) {
+    const w = this.walk;
+    if (this.mode !== 'walk' || w.seat || w.glide) return;
+    w.vel.set(0, 0, 0); w.move.set(0, 0);
+    w.seat = {
+      phase: 'in', t: 0, dur: this.cutOr(duration), back: w.pos.clone(),
+      from: { x: w.pos.x, y: this.camera.position.y, z: w.pos.z, yaw: w.yaw, pitch: w.pitch }, to: pose,
+    };
+    this.dispatchEvent(new CustomEvent('seat', { detail: 'in' }));
+  }
+
+  /** Up again, on the very spot one sat down from, still looking the same way. */
+  stand({ duration = 0.8 } = {}) {
+    const w = this.walk, s = w.seat;
+    if (s?.phase !== 'sit') return;
+    const y = w.eye + this.groundAt(s.back.x, s.back.z);
+    Object.assign(s, { phase: 'out', t: 0, dur: this.cutOr(duration), from: { ...s.to }, to: { x: s.back.x, y, z: s.back.z } });
+    this.dispatchEvent(new CustomEvent('seat', { detail: 'out' }));
+  }
+
+  clearSeat() {
+    if (!this.walk.seat) return;
+    this.walk.seat = null;
+    this.dispatchEvent(new CustomEvent('seat', { detail: null }));
+  }
+
+  updateSeat(dt) {
+    const w = this.walk, s = w.seat;
+    let y = s.to.y;
+    if (s.phase !== 'sit') {
+      s.t = Math.min(1, s.t + dt / s.dur);
+      const e = smoother(s.t);
+      w.pos.set(THREE.MathUtils.lerp(s.from.x, s.to.x, e), 0, THREE.MathUtils.lerp(s.from.z, s.to.z, e));
+      y = THREE.MathUtils.lerp(s.from.y, s.to.y, e);
+      if (s.phase === 'in') { // turning round on the way down; getting up keeps the gaze free
+        w.yaw = s.from.yaw + wrapPi(s.to.yaw - s.from.yaw) * e;
+        w.pitch = THREE.MathUtils.lerp(s.from.pitch, s.to.pitch, e);
+      }
+    }
+    this.camera.position.set(w.pos.x, y, w.pos.z);
+    this.lookAlong();
+    if (s.t < 1 || s.phase === 'sit') return;
+    if (s.phase === 'in') { s.phase = 'sit'; this.dispatchEvent(new CustomEvent('seat', { detail: 'sit' })); } else {
+      w.ground = this.groundAt(w.pos.x, w.pos.z); w.phase = 0;
+      this.clearSeat();
+    }
+  }
+
   look(dx, dy) {
     if (this.mode !== 'walk') return;
     this.walk.yaw -= dx;
@@ -450,6 +504,7 @@ export class CameraRig extends EventTarget {
 
   updateWalk(dt, collide) {
     const w = this.walk;
+    if (w.seat) return this.updateSeat(dt);
     if (w.glide) {
       const g = w.glide;
       g.t = Math.min(1, g.t + dt / g.dur);
@@ -486,6 +541,12 @@ export class CameraRig extends EventTarget {
     w.phase = (w.phase || 0) + dt * speed * 5.2;
     const bob = Math.sin(w.phase) * 0.012 * Math.min(1, speed);
     this.camera.position.set(w.pos.x, w.eye + w.ground + bob, w.pos.z);
+    this.lookAlong();
+  }
+
+  /** Turn the camera along the walk's yaw and pitch. */
+  lookAlong() {
+    const w = this.walk;
     const look = this._v.set(-Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), -Math.cos(w.yaw) * Math.cos(w.pitch));
     this.camera.lookAt(look.add(this.camera.position));
     this.focus.copy(this.camera.position).addScaledVector(look.sub(this.camera.position), 3);

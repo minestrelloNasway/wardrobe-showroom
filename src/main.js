@@ -25,6 +25,7 @@ import { buildPlaces, PLACE, spotUniforms, setPlaceLook, withPlaceAccent } from 
 import { Atmosphere, STYLES } from './scene/styles.js';
 import { ScanManager } from './scene/splats.js';
 import { PerfHud, onTripleTap } from './core/hud.js';
+import { seatInReach, seatPose } from './scene/seats.js';
 import { HALL, PLANTER, SHOE_WALL, groundAt, deckOutline, pointInPolygon, closestOnPolygon } from './scene/layout.js';
 
 const params = new URLSearchParams(location.search);
@@ -346,6 +347,7 @@ function buildUI() {
       if (rig.cinematic || rig.pendingCinematic) rig.stopCinematic(); else rig.startCinematic();
     } else if (b.dataset.mode === 'walk') {
       if (rig.view !== 'walk') rig.startWalk();
+      else if (rig.walk.seat) hint('Чтобы идти дальше, нажмите «Встать»', 3200);
       else hint(isTouch ? 'Слева — идти · справа — смотреть' : 'WASD — идти · мышь — смотреть', 3200);
     }
     syncUI();
@@ -370,6 +372,12 @@ function buildUI() {
   rig.addEventListener('arrive', syncUI);
   rig.addEventListener('walkstart', () => { joyzone.hidden = !isTouch; syncUI(); });
   rig.addEventListener('walkend', () => { joyzone.hidden = true; stick.release(); syncUI(); });
+  rig.addEventListener('seat', (e) => {
+    joyzone.hidden = !isTouch || !!e.detail || rig.mode !== 'walk';
+    stick.release();
+    if (e.detail === 'in') { hint(''); app.focusIndex = null; }
+    setQuiet(false);
+  });
   rig.addEventListener('cinematic', () => { syncUI(); setIdle(false); });
   rig.addEventListener('cinematicend', () => { syncUI(); setIdle(false); });
 
@@ -397,6 +405,7 @@ function buildUI() {
     onPinch: (f) => rig.zoomBy(f),
     onWheel: (dy) => rig.zoomBy(Math.exp(dy * 0.0012)),
     onTap: (x, y) => {
+      if (rig.walk.seat) { setQuiet(false); return; } // sitting: a tap only brings the dock and the title back
       const i = pickPodium(x, y);
       if (i >= 0 && !(rig.mode === 'podium' && rig.podium === i)) approach(i);
     },
@@ -429,6 +438,15 @@ function buildUI() {
     if (!on && rig.cinematic) idleTimer = setTimeout(() => setIdle(true), 3500);
   }
   window.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && $('ui').classList.contains('is-idle')) setIdle(false); });
+
+  // sitting: after 3 s the dock and the title all but fade away; a tap (or the keyboard reaching them) brings them back
+  let quietTimer = 0;
+  function setQuiet(on) {
+    clearTimeout(quietTimer);
+    $('ui').classList.toggle('is-quiet', on);
+    if (!on && rig.walk.seat) quietTimer = setTimeout(() => setQuiet(!app.collection.isOpen), 3000);
+  }
+  for (const type of ['pointerdown', 'focusin']) $('ui').addEventListener(type, () => { if (rig.walk.seat) setQuiet(false); });
   syncUI();
 }
 
@@ -537,6 +555,7 @@ function approach(i) {
   app.focusIndex = i; // keep its line of sight clear on the way (cleared when the visitor walks off)
   if (rig.mode === 'walk') {
     if (rig.walk.glide) return;
+    if (rig.walk.seat) { hop(pose); return; } // straight from the seat: no walk to start from
     const from = rig.walk.pos, d = Math.hypot(pose.pos.x - from.x, pose.pos.z - from.z);
     if (d < 0.25) { rig.glideTo(pose, { duration: 0.6 }); return; }
     if (d < 7.5 && pathClear(from, pose.pos)) { rig.glideTo(pose, { duration: THREE.MathUtils.clamp(0.75 + d * 0.13, 0.8, 1.7) }); return; }
@@ -568,11 +587,18 @@ function hop(pose) {
   }, 260);
 }
 
-/** «Осмотреть» when a look is close and in front; «Назад» while looking at one. */
-function updateAction() {
+/**
+ * The one button: «Осмотреть» when a look is close and in front; «Назад» while looking at one;
+ * «Сесть» after standing still by a bed's oak rim, facing it (a look nearby comes first); «Встать» there.
+ */
+let restedFor = 0;
+const LABELS = { back: '<i aria-hidden="true">←</i> Назад', sit: 'Сесть', stand: 'Встать' };
+function updateAction(dt) {
   const rig = app.rig;
   let next = null;
+  restedFor = rig.mode === 'walk' && !rig.walk.glide && !rig.walk.seat && !hopping && rig.walk.vel.lengthSq() < 0.0025 ? restedFor + dt : 0;
   if (rig.mode === 'podium') next = { kind: 'back' };
+  else if (rig.mode === 'walk' && rig.walk.seat) { if (rig.walk.seat.phase === 'sit') next = { kind: 'stand' }; }
   else if (rig.mode === 'walk' && rig.walk.glide && !hopping) {
     // on the way to a look: offer it already (never the one left behind)
     if (app.focusIndex != null && app.places[app.focusIndex]?.lookId) next = { kind: 'inspect', i: app.focusIndex };
@@ -586,6 +612,7 @@ function updateAction() {
       if (d < bestD && (dx * fx + dz * fz) / d > 0.6) { best = i; bestD = d; }
     });
     if (best >= 0) next = { kind: 'inspect', i: best };
+    else if (restedFor >= 0.6 && seatInReach(w.pos, w.yaw, app.park.beds)) next = { kind: 'sit' };
   }
   const key = next ? `${next.kind}${next.i ?? ''}` : '';
   if (key === app.actionKey) return;
@@ -593,7 +620,8 @@ function updateAction() {
   app.action = next;
   const el = $('action');
   if (next?.kind === 'inspect') el.innerHTML = `Осмотреть <small>${placeLabel(next.i)}</small>`;
-  else if (next?.kind === 'back') el.innerHTML = '<i aria-hidden="true">←</i> Назад';
+  else if (next) el.innerHTML = LABELS[next.kind];
+  if (next) el.classList.toggle('is-small', next.kind === 'sit' || next.kind === 'stand');
   el.classList.toggle('is-on', !!next);
   document.querySelectorAll('#views button.num').forEach((b, i) => b.classList.toggle('is-near', next?.kind === 'inspect' && next.i === i));
   revealInDock(document.querySelector('#views button.num.is-near'));
@@ -602,8 +630,14 @@ function updateAction() {
 function doAction() {
   const a = app.action;
   if (!a) return;
-  if (a.kind === 'inspect') app.rig.inspect(a.i);
-  else app.rig.back();
+  const rig = app.rig, w = rig.walk;
+  if (a.kind === 'inspect') rig.inspect(a.i);
+  else if (a.kind === 'back') rig.back();
+  else if (a.kind === 'stand') rig.stand();
+  else {
+    const seat = seatInReach(w.pos, w.yaw, app.park.beds);
+    if (seat) rig.sit(seatPose(seat, { beds: app.park.beds, obstacles: app.park.obstacles, trees: app.park.trees, looks: app.places.filter((p) => p.lookId).map((p) => p.centre) }));
+  }
 }
 
 // walking: keep out of the beds, the figures, the planter, urns, bowls and the walls (rugs are walkable)
@@ -665,6 +699,7 @@ function start() {
 const NO_FADE = new THREE.Vector2(0, 0.001);
 const NEAR_FADE = {
   walk: new THREE.Vector2(0.3, 0.8), // on foot only what brushes the lens: the crown overhead stays full
+  seat: new THREE.Vector2(0.7, 1.4), // a bed's own branches hang about a seated head
   podium: new THREE.Vector2(0.9, 1.8),
   orbit: new THREE.Vector2(2.0, 3.2),
   flight: new THREE.Vector2(1.8, 3.2),
@@ -742,7 +777,7 @@ function frame(time) {
   post.focusTarget.copy(rig.focus);
   foliageUniforms.uSunView.value.copy(app.sun.position).sub(app.sun.target.position).normalize().transformDirection(camera.matrixWorldInverse);
   // leaves near the lens dissolve, a wider band around the hall and in flights, a narrow one on foot
-  const fade = params.has('nofade') ? NO_FADE : NEAR_FADE[rig.mode] ?? NEAR_FADE.orbit; // ?nofade: debug, compare
+  const fade = params.has('nofade') ? NO_FADE : NEAR_FADE[rig.walk.seat ? 'seat' : rig.mode] ?? NEAR_FADE.orbit; // ?nofade: debug, compare
   const kf = app.fixedDt ? 1 : 1 - Math.exp(-3 * dt);
   foliageUniforms.uNearFade.value.lerp(fade, kf);
   updateFocusFade(kf);
@@ -755,7 +790,7 @@ function frame(time) {
     app.shadowAll = false;
     turned.clear();
   }
-  updateAction();
+  updateAction(dt);
   updateMoving(dt);
   // before the drawing: a new resolution empties the canvas, so it must be drawn in the same frame, or a
   // blank one flashes. The governor only judges frames where nothing is being rebuilt (not mid-flight, not
