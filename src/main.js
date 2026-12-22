@@ -8,6 +8,7 @@ import './styles.css';
 import * as THREE from 'three';
 import { createRenderer, PostFX, isMobile } from './core/renderer.js';
 import { QualityManager, QUALITY } from './core/quality.js';
+import { savedMode, saveMode, watchContext } from './core/contextLost.js';
 import { Progress, setMaxAnisotropy } from './core/assets.js';
 import { loadConfig, loadAssignment, saveAssignment, clearAssignment } from './core/config.js';
 import { Collection, plural } from './core/collection.js';
@@ -67,12 +68,19 @@ window.__app = app;
 const quality = new QualityManager({ renderer, post, resize: () => onResize() });
 app.quality = quality;
 quality.onChange((key) => {
-  document.querySelectorAll('.quality button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.q === key)));
+  document.querySelectorAll('.quality button').forEach((b) => {
+    const lite = key === 'lite' && b.dataset.q === 'normal'; // «Лёгкий» stands in for «Обычное»; a tap on it brings that back
+    b.setAttribute('aria-checked', String(lite || b.dataset.q === key));
+    b.textContent = QUALITY[lite ? key : b.dataset.q].label;
+  });
   relight();
 });
-let savedQuality = null;
-try { savedQuality = localStorage.getItem('quality.v2'); } catch { /* storage off (private mode, sandboxed frame) */ }
+const savedQuality = savedMode();
 quality.setManual(params.get('q') || (QUALITY[savedQuality] ? savedQuality : 'auto'));
+watchContext(renderer.domElement, {
+  isLite: () => quality.key === 'lite',
+  onLost: () => { app.lost = true; renderer.setAnimationLoop(null); $('ui').hidden = true; },
+});
 if (params.has('noao')) post.noAO = true; // debug: compare without ambient occlusion
 
 // on-screen counter for checking on the phone: triple tap on the title, the H key or ?hud
@@ -669,6 +677,7 @@ const timer = new THREE.Timer();
 timer.connect?.(document);
 
 function start() {
+  if (app.lost) return; // the graphics went while the hall was loading: its message is up
   $('loader').classList.add('is-done');
   $('ui').hidden = false;
   const rig = app.rig;
@@ -814,7 +823,7 @@ function onResize() {
 window.addEventListener('resize', onResize);
 
 document.querySelectorAll('.quality button').forEach((b) => b.addEventListener('click', () => {
-  try { localStorage.setItem('quality.v2', b.dataset.q); } catch { /* not remembered, still applied */ }
+  saveMode(b.dataset.q);
   quality.setManual(b.dataset.q);
 }));
 

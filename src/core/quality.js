@@ -25,6 +25,7 @@ const dev = () => window.devicePixelRatio || 1;
 const AO_LIGHT = { half: true, samples: 8, denoise: 4 };
 const AO_FINE = { half: true, samples: 12, denoise: 6 };
 const AO_FULL = { half: false, samples: 16, denoise: 8 };
+const AO_LEAST = { half: true, samples: 4, denoise: 2 };
 const AO_ULTRA_PHONE = { ...AO_FULL, half: true };
 
 const DESKTOP = {
@@ -75,8 +76,18 @@ const PHONE = {
   },
 };
 
+/**
+ * «Лёгкий»: not in the switch, offered only after the browser has dropped the hall's graphics
+ * (see contextLost.js). The light of «Обычное» in a much smaller picture.
+ */
+const LITE = {
+  ...DESKTOP.normal, label: 'Лёгкий',
+  walk: { dpr: 1.25, ao: null, blur: 0 },
+  inspect: { dpr: 1.5, ao: AO_LEAST, blur: 0 },
+};
+
 /** The modes for this kind of device; the keys and labels are the same on both. */
-export const QUALITY = isMobile ? PHONE : DESKTOP;
+export const QUALITY = { ...(isMobile ? PHONE : DESKTOP), lite: LITE };
 
 export class QualityManager {
   constructor({ renderer, post, resize }) {
