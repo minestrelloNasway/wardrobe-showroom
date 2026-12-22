@@ -16,7 +16,7 @@ import { CameraRig } from './core/rig.js';
 import { Input, FloatingStick } from './core/input.js';
 import { compileScene, drawEverything, lookAround, gpuDone } from './core/warmup.js';
 import { createMaterials, globalUniforms } from './scene/materials.js';
-import { buildAtrium } from './scene/atrium.js';
+import { ATRIUM, buildAtrium } from './scene/atrium.js';
 import { setupLighting, loadSky, EnvironmentBake, UPPER_LAYER } from './scene/lighting.js';
 import { StaticLight } from './scene/staticLight.js';
 import { buildShafts } from './scene/shafts.js';
@@ -170,7 +170,7 @@ async function init() {
   for (let b = 0; b < 2; b++) { env.bounce(); await gpuDone(renderer); progress.set('light', 0.4 + 0.3 * (b + 1)); }
   env.dispose();
   // faint sunbeams from the dome (after the bake: reflections should not hold them)
-  app.shafts = buildShafts({ sunDir: sun.position.clone().sub(sun.target.position) });
+  app.shafts = buildShafts({ sunDir: sun.position.clone().sub(sun.target.position), opening: { radius: ATRIUM.R_DRUM, y: ATRIUM.WALL_H + ATRIUM.DRUM_H } });
   if (!params.has('noshafts')) scene.add(app.shafts);
   app.atmosphere.attachShafts(app.shafts);
 

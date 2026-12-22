@@ -8,9 +8,12 @@ import { globalUniforms } from './materials.js';
  * ends, where the camera looks along it and where the camera stands inside it, so it never shows
  * an edge. Additive and very low (far under the bloom threshold): no glints, no glow.
  *
+ * Seen only against the hall: where the eye looks on through the beam into the sky (out of the `opening`,
+ * the foot of the dome), a lighter band across the clouds would give the quad away, so there it fades out.
+ *
  * Added after the environment bake, so the reflections do not pick the beams up.
  */
-export function buildShafts({ sunDir, domeY = 8.2, floorY = 0.0, radius = 6.4, count = 7, seed = 5, strength = 0.14 }) {
+export function buildShafts({ sunDir, opening, domeY = 8.2, floorY = 0.0, radius = 6.4, count = 7, seed = 5, strength = 0.14 }) {
   const axis = sunDir.clone().normalize().negate(); // the way the light travels, downwards
   const len = (domeY - floorY) / -axis.y;
   // offset so the beams land around the deck, not only past it
@@ -44,6 +47,7 @@ export function buildShafts({ sunDir, domeY = 8.2, floorY = 0.0, radius = 6.4, c
       uColor: { value: new THREE.Color(1.0, 0.9, 0.76) },
       uStrength: { value: strength },
       uTime: globalUniforms.uTime,
+      uOpening: { value: new THREE.Vector2(opening.radius, opening.y) },
     },
     vertexShader: /* glsl */ `
       attribute vec2 aParam;
@@ -51,12 +55,14 @@ export function buildShafts({ sunDir, domeY = 8.2, floorY = 0.0, radius = 6.4, c
       uniform vec3 uAxis;
       varying vec2 vParam;
       varying float vSeed, vFacing, vCamDist, vAlong;
+      varying vec3 vPos;
       void main() {
         vec3 c = position + uAxis * (aParam.y * aShape.y);
         vec3 toCam = cameraPosition - c;
         vec3 side = normalize(cross(uAxis, toCam));
         vec3 p = c + side * aParam.x * aShape.x * 0.5;
         vParam = aParam;
+        vPos = p;
         vSeed = aShape.z;
         vAlong = aParam.y * aShape.y;
         // looking along a beam it is all depth and no width: fade it out
@@ -67,6 +73,8 @@ export function buildShafts({ sunDir, domeY = 8.2, floorY = 0.0, radius = 6.4, c
     fragmentShader: /* glsl */ `
       uniform vec3 uColor;
       uniform float uStrength, uTime;
+      uniform vec2 uOpening;
+      varying vec3 vPos;
       varying vec2 vParam;
       varying float vSeed, vFacing, vCamDist, vAlong;
       float h(float x) { return fract(sin(x * 127.1) * 43758.5453); }
@@ -79,6 +87,12 @@ export function buildShafts({ sunDir, domeY = 8.2, floorY = 0.0, radius = 6.4, c
         // a few soft streaks inside the band (the dome's ribs and panes), drifting very slowly
         float streak = 0.65 + 0.35 * n1(s * 3.1 + vSeed + uTime * 0.015) * n1(vAlong * 0.35 + vSeed * 3.0);
         float view = smoothstep(0.05, 0.5, vFacing) * smoothstep(1.2, 4.5, vCamDist);
+        vec3 ray = vPos - cameraPosition;
+        if (ray.y > 0.0) {
+          // where this line of sight passes the foot of the dome: inside the opening lies the sky
+          vec2 out2 = cameraPosition.xz + ray.xz * ((uOpening.y - cameraPosition.y) / ray.y);
+          view *= smoothstep(uOpening.x - 0.1, uOpening.x + 2.4, length(out2));
+        }
         float a = uStrength * across * along * streak * view;
         gl_FragColor = vec4(uColor * a, 0.0);
       }`,
