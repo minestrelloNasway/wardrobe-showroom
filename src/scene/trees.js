@@ -35,16 +35,32 @@ class GeoBuilder {
   }
 }
 
-/** Tube along points with per-point radius. gnarl adds flutes/twist (trunk). */
-function tube(b, pts, radii, segs, { gnarl = 0, flex0 = 0, flex1 = 0, rng, vScale = 0.6 } = {}) {
-  const n = pts.length;
+const smooth = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+
+/** Flutes and twist of the wood round a ring: `gnarl` deep, turning along the branch. */
+const flutes = (gnarl, phase, a, along) => {
+  if (!gnarl) return 1;
+  const tw = a + along * 1.3 + phase;
+  return 1 + gnarl * (0.55 * Math.sin(tw * 3) + 0.3 * Math.sin(tw * 5 + 1.7) + 0.15 * Math.sin(along * 7 + a * 2));
+};
+
+/**
+ * Tube along points with per-point radius. gnarl adds flutes/twist (trunk). `joint` grows it out of
+ * another tube (see grow()). Returns what a tube growing out of this one needs to know.
+ */
+function tube(b, pts, radii, segs, { gnarl = 0, flex0 = 0, flex1 = 0, rng, vScale = 0.6, joint = null } = {}) {
+  const phase = rng ? rng() * 10 : 0;
+  const own = pts.length;
+  let blend = null, first = null, T0 = null;
+  if (joint) ({ pts, radii, segs, blend, first, tangent: T0 } = grow(joint, pts, radii, segs));
+  const n = pts.length, extra = n - own;
   // parallel transport frames
   const T = [], N = [], B = [];
   for (let i = 0; i < n; i++) {
     const t = pts[Math.min(i + 1, n - 1)].clone().sub(pts[Math.max(i - 1, 0)]).normalize();
-    T.push(t);
+    T.push(T0 && i <= 1 ? T0.clone() : t);
   }
-  let nrm = Math.abs(T[0].y) < 0.9 ? new THREE.Vector3().crossVectors(T[0], UP).normalize() : new THREE.Vector3(1, 0, 0);
+  let nrm = first ? first.clone() : Math.abs(T[0].y) < 0.9 ? new THREE.Vector3().crossVectors(T[0], UP).normalize() : new THREE.Vector3(1, 0, 0);
   for (let i = 0; i < n; i++) {
     if (i > 0) {
       const axis = new THREE.Vector3().crossVectors(T[i - 1], T[i]);
@@ -55,29 +71,60 @@ function tube(b, pts, radii, segs, { gnarl = 0, flex0 = 0, flex1 = 0, rng, vScal
     B.push(new THREE.Vector3().crossVectors(T[i], nrm).normalize());
   }
   const start = b.count;
+  const alongs = [], flexes = [];
   let along = 0;
-  const phase = rng ? rng() * 10 : 0;
   for (let i = 0; i < n; i++) {
     if (i > 0) along += pts[i].distanceTo(pts[i - 1]);
+    alongs.push(along);
     const r0 = radii[i];
     const circ = Math.max(1, Math.round((2 * Math.PI * r0) / 0.35));
+    // out of the end of another tube the bark runs on where that one stopped, and so does its sway
+    const v = (blend ? blend.along + along : along) / vScale;
+    const f = blend && i <= 1 ? blend.flex : flex0 + (flex1 - flex0) * (Math.max(0, i - extra) / (own - 1));
+    flexes.push(f);
     for (let s = 0; s <= segs; s++) {
       const a = (s / segs) * Math.PI * 2;
-      let r = r0;
-      if (gnarl > 0) {
-        const tw = a + along * 1.3 + phase;
-        r *= 1 + gnarl * (0.55 * Math.sin(tw * 3) + 0.3 * Math.sin(tw * 5 + 1.7) + 0.15 * Math.sin(along * 7 + a * 2));
-      }
+      let k = flutes(gnarl, phase, a, along);
+      if (blend) k += (flutes(blend.gnarl, blend.phase, a, blend.along + along) - k) * (1 - blend.weight[i]);
       const dir = N[i].clone().multiplyScalar(Math.cos(a)).addScaledVector(B[i], Math.sin(a));
-      const p = pts[i].clone().addScaledVector(dir, r);
-      const f = flex0 + (flex1 - flex0) * (i / (n - 1));
-      b.vert(p, dir, (s / segs) * circ, along / vScale, f);
+      const p = pts[i].clone().addScaledVector(dir, r0 * k);
+      b.vert(p, dir, (s / segs) * circ, v, f);
     }
   }
   for (let i = 0; i < n - 1; i++) for (let s = 0; s < segs; s++) {
     const a = start + i * (segs + 1) + s, c = a + segs + 1;
     b.tri(a, c, a + 1); b.tri(a + 1, c, c + 1);
   }
+  const base = blend ? blend.along : 0;
+  return { gnarl, phase, segs, at: (i) => { const k = i + extra; return { p: pts[k], r: radii[k], T: T[k], N: N[k], along: base + alongs[k], flex: flexes[k] }; } };
+}
+
+/**
+ * The way a branch comes out of the wood it grows from. Only its first centimetres are redrawn: its own
+ * points, and so the shape of the tree, stay where they were.
+ * - Out of the end (`apical`): it starts a little inside, then takes over the parent's last ring as it
+ *   is (radius, frame, flutes, segments), so nothing is left open, bends on in a curve and thins out.
+ * - Out of the side: it starts on the parent's axis, wide, and narrows to its own girth past the bark.
+ */
+function grow({ from, i, apical }, pts, radii, segs) {
+  const P = from.at(i), L = pts[0].distanceTo(pts[1]), step = L;
+  const own = (s) => { const x = Math.min(s / step, radii.length - 1), k = Math.min(Math.floor(x), radii.length - 2); return radii[k] + (radii[k + 1] - radii[k]) * (x - k); };
+  const line = [], girth = [], weight = [];
+  const reach = apical ? Math.max(L, 3 * P.r) : Math.min(L, 3 * P.r);
+  const wide = apical ? P.r : P.r * 0.8;
+  const add = (p, s) => { const w = smooth(s / reach); line.push(p); girth.push(wide + (own(s) - wide) * w); weight.push(w); };
+  if (apical) {
+    line.push(P.p.clone().addScaledVector(P.T, -0.6 * P.r)); girth.push(P.r * 0.97); weight.push(0);
+    add(P.p.clone(), 0);
+    const bend = P.p.clone().addScaledVector(P.T, L * 0.45);
+    for (const t of [0.3, 0.62]) add(P.p.clone().multiplyScalar((1 - t) * (1 - t)).addScaledVector(bend, 2 * t * (1 - t)).addScaledVector(pts[1], t * t), L * t);
+  } else {
+    add(P.p.clone(), 0);
+    for (const s of [1.0, 1.9]) if (s * P.r < L * 0.85) add(pts[0].clone().lerp(pts[1], (s * P.r) / L), s * P.r);
+  }
+  for (let k = 1; k < pts.length; k++) add(pts[k], k * step);
+  if (!apical) return { pts: line, radii: girth, segs, blend: null, first: null, tangent: null };
+  return { pts: line, radii: girth, segs: from.segs, first: P.N, tangent: P.T, blend: { gnarl: from.gnarl, phase: from.phase, along: P.along - 0.6 * P.r, flex: P.flex, weight } };
 }
 
 function randomPerp(dir, rng) {
@@ -139,7 +186,7 @@ export function generateOlive({ seed = 1, height = 4.2, trunkHeight = 1.4, sprea
     }
   }
 
-  function branch(start, dir, len, rad, depth, flexBase) {
+  function branch(start, dir, len, rad, depth, flexBase, joint = null) {
     const segs = depth === 0 ? 9 : Math.max(3, Math.ceil(len / 0.18));
     const pts = [start.clone()];
     const radii = [rad];
@@ -156,7 +203,7 @@ export function generateOlive({ seed = 1, height = 4.2, trunkHeight = 1.4, sprea
     if (depth === 0) radii[0] *= 1.35; // root flare
     const radialSegs = [12, 9, 7, 5, 4][depth] ?? 4;
     const flexEnd = flexBase + 0.12 * (depth + 1);
-    tube(wood, pts, radii, radialSegs, { gnarl: depth === 0 ? 0.16 : depth === 1 ? 0.08 : 0, rng, flex0: flexBase, flex1: Math.min(flexEnd, 1) });
+    const drawn = tube(wood, pts, radii, radialSegs, { joint, gnarl: depth === 0 ? 0.16 : depth === 1 ? 0.08 : 0, rng, flex0: flexBase, flex1: Math.min(flexEnd, 1) });
 
     if (depth >= maxDepth - 1) addSprigs(pts, depth);
     if (fill > 0 && depth >= maxDepth - 1) addSprigs(pts, depth, rngFill, fill * (depth >= maxDepth ? 1.0 : 0.55));
@@ -176,7 +223,8 @@ export function generateOlive({ seed = 1, height = 4.2, trunkHeight = 1.4, sprea
       cd.normalize();
       const clen = len * (depth === 0 ? (0.95 + rng() * 0.3) * (height - trunkHeight) / (height * 0.62) : depth === 1 ? 0.62 + rng() * 0.14 : 0.55 + rng() * 0.15);
       const crad = radii[i] * (apical ? 0.78 : 0.62);
-      branch(pts[i], cd, clen, crad, depth + 1, Math.min(flexEnd, 1) * 0.9);
+      // the thick forks grow into each other; twigs are too thin for their open ends to show
+      branch(pts[i], cd, clen, crad, depth + 1, Math.min(flexEnd, 1) * 0.9, depth <= 1 ? { from: drawn, i, apical } : null);
     }
   }
 

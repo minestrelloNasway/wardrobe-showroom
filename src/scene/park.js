@@ -131,7 +131,8 @@ export async function buildPark(M, F) {
       const edge = smoothOutline(outer, 128), inner = innerEdge(edge, BED_RIM, 0.08);
       // oak seat: one bent strip, its edge eased, down behind the soil on the inside
       const seat = [
-        { t: 0.97, y: LIP }, { d: 0.004, y: LIP }, // the whole underside: seen by nobody, but it is what casts the seat's shadow { d: 0, y: LIP + 0.004 },
+        { t: 0.97, y: LIP }, { d: 0.004, y: LIP }, // the whole underside: seen by nobody, but it is what casts the seat's shadow
+        { d: 0, y: LIP + 0.004 },
         ...round(0.01, 0.01, TOP - 0.01, Math.PI, Math.PI / 2),
         { t: 0.27, y: TOP }, { t: 0.5, y: TOP }, { t: 0.73, y: TOP }, { t: 0.975, y: TOP }, { t: 1, y: TOP - 0.009 }, { t: 1, y: SOIL - 0.01 },
       ];
