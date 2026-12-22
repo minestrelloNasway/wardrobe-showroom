@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { offsetPolygon } from './layout.js';
 
+const WARM = [1.0, 0.54, 0.24]; // linear; about 2700 K as an eye used to daylight sees it, a touch warmer than the lines of light in the walls
+
 /**
  * Soft contact shading where things stand on the floor: the planter on the deck, the beds,
  * the urns, the plinths, the deck edge and the foot of the walls. Screen-space AO (N8AO) catches
@@ -10,6 +12,9 @@ import { offsetPolygon } from './layout.js';
  * Each strip starts at the contact line with `alpha` and fades out over `width` with an eased
  * curve, so there is no edge to see. Colour is a warm near-black: it darkens the stone the way
  * a real occlusion would, without greying it.
+ *
+ * The same mesh carries the baked glow of the hidden warm strips under the beds' oak seats and the
+ * deck's edge (glow()): light added to what is there, written in the vertices. No lamp, no extra draw.
  */
 export class Skirts {
   constructor() {
@@ -24,7 +29,27 @@ export class Skirts {
   quad(a, b, c, d, aa, ab, ac, ad) {
     // a-b along the contact, d-c along the outside
     this.pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-    for (const al of [aa, ab, ac, aa, ac, ad]) this.col.push(...this.tint, al);
+    for (const al of [aa, ab, ac, aa, ac, ad]) this.col.push(...this.shade(al, 0));
+  }
+
+  /** What a vertex adds to the picture (rgb) and how much of the picture it keeps (a): shade `dark`, warm light `lit`. */
+  shade(dark, lit) { return [...this.tint.map((t, i) => t * dark + WARM[i] * lit), 1 - dark]; }
+
+  /**
+   * Hidden light round a closed outline: `rows` of [offset outwards, height, shade, light], joined into one
+   * surface that runs down a face and out over the floor (top row first).
+   */
+  glow(pts, rows) {
+    const rings = rows.map(([d, y, dark, lit]) => ({ p: d ? offsetPolygon(pts, d) : pts, y, c: this.shade(dark, lit) }));
+    for (let s = 0; s + 1 < rings.length; s++) {
+      const r0 = rings[s], r1 = rings[s + 1];
+      pts.forEach((_, i) => {
+        const j = (i + 1) % pts.length, at = (r, k) => [r.p[k].x, r.y, r.p[k].y];
+        this.pos.push(...at(r0, i), ...at(r0, j), ...at(r1, j), ...at(r0, i), ...at(r1, j), ...at(r1, i));
+        this.col.push(...r0.c, ...r0.c, ...r1.c, ...r0.c, ...r1.c, ...r1.c);
+      });
+    }
+    return this;
   }
 
   /**
@@ -101,6 +126,9 @@ export class Skirts {
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
       vertexColors: true, transparent: true, depthWrite: false, fog: false, toneMapped: false,
+      // picture = rgb + picture * a: shade and light in one pass
+      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.SrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
     m.name = 'contact-skirts';

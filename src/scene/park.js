@@ -295,8 +295,20 @@ export async function buildPark(M, F) {
 
   // soft contact shading at every foot: planter on the deck, beds and the deck itself on the stone
   skirts.circle(0, 0, planterR, { y: DECK.H + 0.002, width: 0.45, alpha: 0.32 });
-  for (const bed of beds) skirts.outline(offsetPolygon(bed.foot, -RIM_SETBACK), { width: 0.4, alpha: 0.28 });
-  skirts.outline(deckOutline(), { width: 0.4, alpha: 0.22 });
+  // hidden warm light, baked: a thin line on the stone right under the oak seat, washing down it and out over
+  // the floor; under the deck's nosing the same on the recessed plinth and the floor at its foot
+  const LIP = BED_H - 0.048;
+  for (const bed of beds) {
+    skirts.glow(offsetPolygon(bed.foot, -RIM_SETBACK), [
+      [0.003, LIP, 0, 0.8], [0.003, LIP - 0.014, 0, 0.66], [0.003, LIP - 0.032, 0, 0.3], [0.003, LIP - 0.09, 0, 0.13], [0.003, LIP - 0.2, 0, 0.07], [0.003, 0.004, 0, 0.045],
+    ]);
+    skirts.glow(offsetPolygon(bed.foot, -RIM_SETBACK), [
+      [-0.02, 0.003, 0.24, 0.1], [0.05, 0.003, 0.15, 0.11], [0.12, 0.003, 0.09, 0.1], [0.22, 0.003, 0.04, 0.075], [0.35, 0.003, 0.01, 0.045], [0.52, 0.003, 0, 0.018], [0.75, 0.003, 0, 0],
+    ]);
+  }
+  skirts.glow(deckOutline(), [
+    [-0.097, 0.074, 0, 0.72], [-0.097, 0.05, 0, 0.6], [-0.097, 0.003, 0, 0.36], [-0.04, 0.003, 0.05, 0.26], [0.01, 0.003, 0.08, 0.16], [0.07, 0.003, 0.07, 0.11], [0.16, 0.003, 0.04, 0.065], [0.3, 0.003, 0.01, 0.028], [0.55, 0.003, 0, 0],
+  ]);
   root.add(skirts.build());
 
   root.add(solid.build({ name: 'park-solid' }));
