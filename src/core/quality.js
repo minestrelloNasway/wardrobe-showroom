@@ -96,6 +96,7 @@ export class QualityManager {
     this.hiTex = null; // { list: [{ mat, slot, lo, hi }] } when 4K textures are on
     this.nearMaterials = [];
     this.listeners = new Set();
+    this.onSwitch = null; // (manual) => void: the picture's buffers are being rebuilt (the counter marks those frames)
   }
 
   get profile() { return QUALITY[this.key]; }
@@ -112,6 +113,7 @@ export class QualityManager {
   setManual(key) {
     this.key = QUALITY[key] ? key : 'auto';
     this.step = 0;
+    this.onSwitch?.(true);
     this.applyStatic();
     this.applyContext(true);
     this.listeners.forEach((f) => f(this.key));
@@ -131,6 +133,10 @@ export class QualityManager {
     this.ctx = this.pending.ctx;
     this.pending = null;
     this.applyContext(false);
+    // leaving «Осмотреть»: the lighter picture is set at the press itself, before the camera moves off.
+    // Waiting for a still camera here (as everywhere else) could miss it on slow frames or while a finger
+    // was still turning the view, and the whole walk then went on at the resolution of «Осмотреть»
+    if (this.targetDpr() < this.dpr && this.ctx === 'walk') this.updateDpr(false);
   }
 
   /** Baked or live light, shadow map size, shadow filter spacing, 4K textures: only on a manual change. */
@@ -175,6 +181,7 @@ export class QualityManager {
     const d = this.targetDpr();
     if (!force && Math.abs(d - this.dpr) < 1e-3) return;
     this.dpr = d;
+    if (!force) this.onSwitch?.(false);
     this.renderer.setPixelRatio(d);
     this.resize();
   }

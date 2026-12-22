@@ -8,13 +8,17 @@ import * as THREE from 'three';
  */
 const WINDOW = 600; // frame intervals kept for the rolling figures (about 10 s at 60 fps)
 const JANK_MS = 25; // a frame this long is a visible stutter at 60 Hz (more than 1.5 frames)
+const SWITCH_MS = 700; // slow frames this soon after a change of quality or resolution are put down to it
+const SETTLE_MS = 3000; // after the visitor picks another mode: its 4K map and shadows arrive, then the count starts afresh
 const STORE = 'hud.v1';
 
 const fmt = (v, d = 0) => (Number.isFinite(v) ? v.toFixed(d).replace('.', ',') : '—');
 const mb = (b) => (b >= 0 ? `${fmt(b / 1048576, b < 10 * 1048576 ? 1 : 0)} МБ` : '—');
 
-/** Frame statistics over a list of intervals in ms. */
-function stats(ms) {
+/** Frame statistics over a list of intervals in ms; the ones caused by a switch of quality are stored negative. */
+function stats(signed) {
+  let switched = 0;
+  const ms = signed.map((v) => { if (v < -JANK_MS) switched++; return Math.abs(v); });
   const n = ms.length;
   if (!n) return null;
   const sorted = Float64Array.from(ms).sort();
@@ -32,6 +36,7 @@ function stats(ms) {
     p95: sorted[Math.min(n - 1, Math.floor(n * 0.95))],
     max: sorted[n - 1],
     jank,
+    switched, // of those slow frames, how many fell on a switch of quality or resolution
   };
 }
 
@@ -139,6 +144,8 @@ export class PerfHud {
     this.bench = null;
     this.benchLength = 20; // seconds
     this.now = 0;
+    this.switchedAt = -Infinity;
+    this.restartAt = 0; // the rolling figures start afresh at this time (0: not waiting)
     renderer.info.autoReset = false; // the post chain renders several passes a frame: count them all
     this.build();
     // a hidden tab stops the frames: the gap until it comes back is not a slow frame
@@ -157,6 +164,7 @@ export class PerfHud {
         <dt>1% low</dt><dd data-k="low">—</dd>
         <dt>кадр p95</dt><dd data-k="p95">—</dd>
         <dt>рывки</dt><dd data-k="jank">—</dd>
+        <dt>из них смена качества</dt><dd data-k="sw">—</dd>
         <dt>качество</dt><dd data-k="q">—</dd>
         <dt>AO</dt><dd data-k="ao">—</dd>
         <dt>разрешение</dt><dd data-k="dpr">—</dd>
@@ -203,18 +211,26 @@ export class PerfHud {
     if (saved === '1') this.toggle(true);
   }
 
+  /** The quality or the resolution is changing. `manual`: another mode was picked, so its figures start from zero. */
+  noteSwitch(manual) {
+    this.switchedAt = performance.now();
+    if (manual) this.restartAt = this.switchedAt + SETTLE_MS;
+  }
+
   /** Call at the start of every frame with the rAF timestamp. */
   begin(time) {
     this.renderer.info.reset();
     if (!this.on) return;
     this.now = time;
+    if (this.restartAt && time >= this.restartAt) { this.restartAt = 0; this.count = 0; }
     if (this.bench && this.bench.t0 === null) this.bench.t0 = time;
     if (this.last) {
       const d = time - this.last;
       if (d > 0 && d < 10000) {
-        this.ring[this.count % WINDOW] = d;
+        const v = time - this.switchedAt < SWITCH_MS + d ? -d : d;
+        this.ring[this.count % WINDOW] = v;
         this.count++;
-        if (this.bench) this.bench.ms.push(d);
+        if (this.bench) this.bench.ms.push(v);
       }
     }
     this.last = time;
@@ -254,13 +270,14 @@ export class PerfHud {
     const all = this.window();
     const s = stats(all);
     const lastSec = [];
-    for (let k = all.length - 1, t = 0; k >= 0 && t < 1000; k--) { t += all[k]; lastSec.push(all[k]); }
+    for (let k = all.length - 1, t = 0; k >= 0 && t < 1000; k--) { t += Math.abs(all[k]); lastSec.push(all[k]); }
     const now = stats(lastSec);
     const st = this.state();
     this.k.fps.textContent = now ? fmt(now.fps) : '—';
     this.k.low.textContent = s ? `${fmt(s.low1)} fps` : '—';
     this.k.p95.textContent = s ? `${fmt(s.p95, 1)} мс` : '—';
     this.k.jank.textContent = s ? `${s.jank} за ${fmt(s.seconds)} с` : '—';
+    this.k.sw.textContent = s ? String(s.switched) : '—';
     this.k.q.textContent = st.quality;
     this.k.ao.textContent = st.ao;
     this.k.dpr.textContent = `${fmt(st.dpr, 2)}×`;
@@ -299,7 +316,7 @@ export class PerfHud {
       `Устройство: ${deviceLine()}`,
       `Качество: ${st.quality} · AO ${st.ao} · разрешение ${fmt(b.before.dpr, 2)}× → ${fmt(st.dpr, 2)}× · буфер ${st.buffer}`,
       s
-        ? `Кадры: ${s.frames} за ${fmt(s.seconds, 1)} с · среднее ${fmt(s.fps, 1)} fps · 1% low ${fmt(s.low1)} fps · p95 ${fmt(s.p95, 1)} мс · худший ${fmt(s.max)} мс · рывков > ${JANK_MS} мс: ${s.jank}`
+        ? `Кадры: ${s.frames} за ${fmt(s.seconds, 1)} с · среднее ${fmt(s.fps, 1)} fps · 1% low ${fmt(s.low1)} fps · p95 ${fmt(s.p95, 1)} мс · худший ${fmt(s.max)} мс · рывков > ${JANK_MS} мс: ${s.jank}, из них при смене качества: ${s.switched}`
         : 'Кадры: нет данных',
       `Отрисовка (в среднем за кадр): ${fmt(b.calls / Math.max(1, b.n))} вызовов · ${fmt(b.tris / Math.max(1, b.n) / 1000)} тыс. треугольников`,
       `Память (оценка снизу): текстуры ${mb(mem.textures)} · буферы ${mb(mem.targets)} · геометрия ${mb(mem.geometry)} · JS ${heap ? mb(heap) : 'нет данных'}`,

@@ -100,6 +100,7 @@ const hud = new PerfHud({
   },
 });
 app.hud = hud;
+quality.onSwitch = (manual) => hud.noteSwitch(manual);
 if (params.has('hud')) hud.toggle(true); else hud.restore();
 onTripleTap($('brand-title'), () => hud.toggle());
 
@@ -756,11 +757,13 @@ function frame(time) {
   }
   updateAction();
   updateMoving(dt);
+  // before the drawing: a new resolution empties the canvas, so it must be drawn in the same frame, or a
+  // blank one flashes. The governor only judges frames where nothing is being rebuilt (not mid-flight, not
+  // before the first second)
+  quality.update(dt, { measuring: !app.fixedDt && app.frame > 60 && rig.mode !== 'flight', still: cameraStill(dt) });
   post.render(dt);
   app.light.flush(); // the ground's baked sun follows the shadow map just drawn
   hud.end(dt);
-  // the governor only judges frames where nothing is being rebuilt (not mid-flight, not before the first second)
-  quality.update(dt, { measuring: !app.fixedDt && app.frame > 60 && rig.mode !== 'flight', still: cameraStill(dt) });
   if (++app.frame === 4) document.title = 'ready';
 }
 
