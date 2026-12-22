@@ -189,8 +189,8 @@ export function generateOlive({ seed = 1, height = 4.2, trunkHeight = 1.4, sprea
   return { wood: wood.build(), leaves: leaves.build() };
 }
 
-/** Boxwood ball: fibonacci-distributed leaf-cluster cards over a sphere plus a dark core. */
-export function generateTopiary({ seed = 1, radius = 0.45, density = 1 } = {}) {
+/** Boxwood ball: fibonacci-distributed leaf-cluster cards over a sphere plus a leaf-green core. */
+export function generateTopiary({ seed = 1, radius = 0.45, density = 1.25 } = {}) {
   const rng = mulberry32(seed);
   const b = new GeoBuilder();
   const n = Math.round(4 * Math.PI * radius * radius / 0.018 * density);
@@ -215,6 +215,6 @@ export function generateTopiary({ seed = 1, radius = 0.45, density = 1 } = {}) {
     }
     b.tri(base, base + 1, base + 2); b.tri(base, base + 2, base + 3);
   }
-  const core = new THREE.SphereGeometry(radius * 0.9, 20, 14);
+  const core = new THREE.SphereGeometry(radius * 0.92, 28, 20);
   return { leaves: b.build(), core };
 }

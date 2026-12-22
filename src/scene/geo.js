@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { offsetPolygon, closestOnPolygon } from './layout.js';
 
 /** Collects geometries per material and merges them into as few draw calls as possible. */
 export class Batch {
@@ -213,5 +214,67 @@ export function edgeFollowUV(g, outline, { along = 0.32, across = 0.85, offset =
     }
   }
   uv.needsUpdate = true;
+  return g;
+}
+
+/** A closed outline (Vector2s) as a smooth curve through its points, resampled at `n` equal steps. */
+export function smoothOutline(pts, n) {
+  const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x, p.y, 0)), true, 'centripetal');
+  curve.arcLengthDivisions = Math.max(1000, n * 8);
+  return curve.getSpacedPoints(n).slice(0, n).map((p) => new THREE.Vector2(p.x, p.y));
+}
+
+/**
+ * The inner edge of a band laid inside a closed outline: at least `width` from it, its corners rounded
+ * to `round`, one point for every point of the outline. A plain offset along the normals folds over
+ * itself where the outline bends tighter than the band is wide; here every point is projected onto the
+ * clean core of the shape instead, so the band never folds and only widens a little in the bends.
+ */
+export function innerEdge(outline, width, round) {
+  const reach = width + round;
+  const core = offsetPolygon(outline, -reach).filter((p) => closestOnPolygon(p.x, p.y, outline).dist > reach - 0.004);
+  return outline.map((o) => {
+    const c = closestOnPolygon(o.x, o.y, core), k = 1 - round / c.dist;
+    return new THREE.Vector2(o.x + (c.x - o.x) * k, o.y + (c.z - o.y) * k);
+  });
+}
+
+/**
+ * A band bent along a closed outline: the cross-section `rows` swept round it. A row is { y, d } (metres
+ * in from the outer edge) or { y, t } (share of the way to the inner edge, `width` in from the outer
+ * one on the straight). The texture runs with the bend, u across the band and v along it, a whole number of repeats round, so there is neither a seam
+ * nor a patch: every quad is a few centimetres, and the grain bends as a steamed strip's would.
+ */
+export function bentBand(outer, inner, rows, { width, along = 1, across = 1, offset = 0, u0 = 0, swap = false } = {}) {
+  const n = outer.length, m = rows.length, cum = [0];
+  for (let k = 0; k < n; k++) cum.push(cum[k] + outer[k].distanceTo(outer[(k + 1) % n]));
+  const turns = Math.max(1, Math.round(cum[n] * along));
+  const pos = [], uv = [], idx = [];
+  for (let k = 0; k <= n; k++) {
+    const o = outer[k % n], i = inner[k % n], w = o.distanceTo(i), v = (cum[k] / cum[n]) * turns + offset;
+    let u = u0, px = 0, py = 0;
+    rows.forEach((r, j) => {
+      const d = r.d ?? r.t * w, t = d / w;
+      if (j) u += Math.hypot((r.d ?? r.t * width) - px, r.y - py) * across;
+      px = r.d ?? r.t * width; py = r.y;
+      pos.push(o.x + (i.x - o.x) * t, r.y, o.y + (i.y - o.y) * t);
+      if (swap) uv.push(v, u); else uv.push(u, v);
+    });
+  }
+  for (let k = 0; k < n; k++) for (let j = 0; j < m - 1; j++) {
+    const a = k * m + j, b = a + m;
+    idx.push(a, a + 1, b, b, a + 1, b + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // the two ends meet: one normal for both
+  const nor = g.attributes.normal, a = new THREE.Vector3(), b = new THREE.Vector3();
+  for (let j = 0; j < m; j++) {
+    a.fromBufferAttribute(nor, j).add(b.fromBufferAttribute(nor, n * m + j)).normalize();
+    nor.setXYZ(j, a.x, a.y, a.z); nor.setXYZ(n * m + j, a.x, a.y, a.z);
+  }
   return g;
 }

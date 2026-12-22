@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadTexture } from '../core/assets.js';
-import { globalUniforms } from './materials.js';
+import { globalUniforms, patchShader } from './materials.js';
 
 /** Shared uniforms for foliage: sun direction in view space (for back-light translucency). */
 export const foliageUniforms = {
@@ -129,6 +129,18 @@ export function createFoliageMaterials() {
   const boxwood = leaves.clone();
   boxwood.roughness = 0.42;
   addFoliageShading(boxwood, { flexAttr: true, translucency: 0.25, amp: 0.25 });
-  const boxwoodCore = new THREE.MeshStandardMaterial({ color: 0x1a2a12, roughness: 0.9 });
+  // inside a ball, seen through its leaves and always in their shade: leaf green too, mottled leaf by leaf
+  // (a near-black core used to show through as holes)
+  const boxwoodCore = patchShader(new THREE.MeshStandardMaterial({ color: 0x46602f, roughness: 0.95, envMapIntensity: 0.6 }), 'leafcore', (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCore;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCore = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCore;')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { vec3 q = vCore * 95.0; q += 1.4 * sin(q.yzx * 0.63 + 1.7);
+          float leaf = sin(q.x) * sin(q.y + 0.9) * sin(q.z + 2.1);
+          diffuseColor.rgb *= 0.95 + 0.75 * leaf; }`);
+  });
   return { leaves, boxwood, boxwoodCore };
 }
