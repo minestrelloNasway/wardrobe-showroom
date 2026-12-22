@@ -131,6 +131,7 @@ async function init() {
   // the light of a hall that never moves, baked once (see staticLight.js)
   const light = new StaticLight({ renderer, scene, sun, upper });
   app.light = light;
+  hud.roots.push(light); // its masks count as buffers too
   light.attach({ ground: [[M.floor], [M.oakDeck, M.deckGap, built.materials.rugMat]], shade: [[M.deckReveal, 0.45]] });
   quality.attach({ sun, light, nearMaterials: [{ mat: M.floor, name: 'travertine4k' }, { mat: M.oakDeck, name: 'oak4k' }] });
   progress.set('build', 1);
