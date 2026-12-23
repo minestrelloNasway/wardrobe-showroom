@@ -133,7 +133,7 @@ export function createMaterials() {
   // ... and for the shoe wall, close to the eye and large in the picture: its pieces carry slab tone, wall wash
   // and hidden light in their vertices (see shoeWall.js), so nothing of that is worked out per pixel
   M.stoneBaked = desaturated(standardFromSet(travertine, {
-    roughness: 0.85, normalScale: new THREE.Vector2(0.8, 0.8), color: new THREE.Color(1.08, 1.07, 1.05),
+    roughness: 0.8, roughnessMap: null, aoMap: null, normalScale: new THREE.Vector2(0.8, 0.8), color: new THREE.Color(1.055, 1.045, 1.025),
   }), 0.45);
 
   // smooth honed limestone, no joints: turned/cast pieces (planters, podium drums)
