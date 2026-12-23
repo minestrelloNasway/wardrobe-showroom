@@ -658,7 +658,8 @@ function shoeFront(x = 0) {
 }
 
 /** A tap on the wall: from near by the pair comes out; from afar one walks up to the wall first. */
-function toShoes({ slot, distance }) {
+function toShoes({ slot, empty, distance }) {
+  if (empty) return; // nothing there
   const rig = app.rig;
   if (app.collection?.isOpen) app.collection.close();
   if (rig.mode === 'flight' || rig.walk.glide || hopping) return;
@@ -692,12 +693,12 @@ function buildSeasons() {
   sync();
 }
 
-/** The seasons show only to someone standing at the wall and looking at it. */
+/** The seasons show only to someone standing at the wall and looking at it, once there are pairs to change. */
 const inBay = new THREE.Vector3(), ahead = new THREE.Vector3();
 function updateSeasons() {
   const rig = app.rig;
   let on = false;
-  if (rig.mode === 'walk' && !rig.walk.seat && !hopping && app.shoes.pairs.length) {
+  if (rig.mode === 'walk' && !rig.walk.seat && !hopping && app.shoes.pairs.some((p) => p.url)) {
     inBay.copy(rig.walk.pos).applyMatrix4(app.shoes.toBay);
     const z = inBay.z - WALL.D, d = Math.hypot(inBay.x, z), slack = app.atShoes ? 0.4 : 0;
     ahead.set(-Math.sin(rig.walk.yaw), 0, -Math.cos(rig.walk.yaw)).transformDirection(app.shoes.toBay);

@@ -3,18 +3,17 @@ import { box, normalizeAttributes } from './geo.js';
 import { patchShader } from './materials.js';
 
 /**
- * The shoe wall: a travertine block with six niches (two rows of three) standing before the oak slats of
+ * The shoe wall: a travertine block with six niches (two rows of three) hung before the oak slats of
  * the bay opposite the entrance. Each niche has an oak shelf and hidden warm light, so it is a finished
  * thing with nothing in it. The pairs themselves, and the shelves (they slide out), are in shoes.js.
  *
  * All in the bay's own frame: x along the wall (to the visitor's right), y up, z out into the hall, 0 at the wall.
  */
 export const WALL = {
-  COLS: 3, ROWS: [0.6, 1.3], // the foot of each row of niches: the upper pairs a little under the eye
-  PITCH: 0.88, NICHE_W: 0.8, NICHE_H: 0.54,
-  END: 0.08, // the ends are that much wider than half a pier between two niches
-  H: 2.2, D: 0.46, BACK: 0.06, // the block, and where the back of a niche stands
-  FOOT: 0.1, SETBACK: 0.08, // the recessed plinth it floats on
+  COLS: 3, ROWS: [0.89, 1.42], // the foot of each row of niches: the upper pairs a little under the eye (1.68)
+  PITCH: 0.61, NICHE_W: 0.53, NICHE_H: 0.44, // a real pair, turned, is some 36 cm across; an ankle boot 25 cm high
+  END: 0.16, // the ends are that much wider than half a pier between two niches
+  FOOT: 0.66, H: 2.06, D: 0.48, BACK: 0.06, // the block hangs on the wall from FOOT to H; and where the back of a niche stands
   SHELF_T: 0.03, NOSE: 0.012,
 };
 WALL.W = WALL.PITCH * WALL.COLS + WALL.END * 2;
@@ -30,7 +29,7 @@ export const NICHES = [1, 0].flatMap((row) => Array.from({ length: WALL.COLS }, 
  * bay's frame, `x` from the niche's middle, with its normal. Baked into the stone here; shoes.js works out
  * the same for the shelves and the pairs in their shader (NICHE_LIGHT_GLSL).
  */
-const FRONT = { z: WALL.D - 0.05, k: 0.38 }, REAR = { z: WALL.BACK + 0.035, k: 0.11 };
+const FRONT = { z: WALL.D - 0.05, k: 0.33 }, REAR = { z: WALL.BACK + 0.035, k: 0.095 };
 const GLOW = [1.0, 0.79, 0.57]; // linear; on stone and oak, which are warm themselves, WARM turns orange
 function nicheLight(x, h, z, n) {
   let sum = 0;
@@ -101,7 +100,7 @@ function piece(w, h, slab, { nx = 1, ny = 1, flip = false, turn = false, at = [0
 
 /** Adds the block, its niches and the slats round it to the hall's batches. `m`: the bay's frame; `wash(p)`: the ceiling's light on a wall there. */
 export function addShoeWall({ M, wash, solid, skirts, m, slats }) {
-  const { W, H, D, BACK, FOOT, SETBACK, PITCH, NICHE_W: w, NICHE_H: h, ROWS, COLS, END } = WALL, stone = M.stoneBaked;
+  const { W, H, D, BACK, FOOT, PITCH, NICHE_W: w, NICHE_H: h, ROWS, COLS, END } = WALL, stone = M.stoneBaked;
   const put = (mat, g, x, y, z, turn = null) => {
     if (turn) g.applyMatrix4(turn);
     g = normalizeAttributes(g.applyMatrix4(new THREE.Matrix4().makeTranslation(x, y, z))).applyMatrix4(m);
@@ -118,31 +117,32 @@ export function addShoeWall({ M, wash, solid, skirts, m, slats }) {
   // ---------- the slats behind, from the floor at the sides, from the block's top above it ----------
   const { sw, sh, count } = slats;
   put(M.slatGap, new THREE.BoxGeometry(sw, sh + 0.1, 0.02), 0, sh / 2 + 0.05, 0.01);
+  // short pieces near the block's top and foot, where the light hidden behind it fades quickly
+  const y1 = 0.1 + sh, up = Array.from({ length: 10 }, (_, k) => H - 0.03 + (y1 - H + 0.03) * ((k + 1) / 10) ** 2.6);
+  const under = [0.015, 0.3, 0.55, 0.75, 0.9].map((t) => Math.max(0.015, t * FOOT));
   for (let s = 0; s < count; s++) {
-    const x = -sw / 2 + (s + 0.5) * (sw / count), behind = Math.abs(x) < W / 2 - 0.03;
-    const y0 = behind ? H - 0.03 : 0.015, y1 = 0.1 + sh, cut = 10;
-    // short pieces near the block's top, where the light behind it fades quickly
-    let y = y0;
-    for (let k = 0; k < cut; k++) {
-      const next = k === cut - 1 ? y1 : Math.max(y + 0.01, H - 0.03 + (y1 - H + 0.03) * ((k + 1) / cut) ** 2.6);
-      if (next <= y) continue;
-      const b = box(0.05, next - y, 0.06, 1.2);
-      b.setIndex([...b.index.array].filter((_, q) => q < 12 || (q >= 24 && q < 30))); // the sides and the front
-      const g = normalizeAttributes(b);
-      const uv = g.attributes.uv, p = g.attributes.position, c = g.attributes.color;
-      for (let q = 0; q < uv.count; q++) {
-        uv.setXY(q, uv.getX(q) + s * 0.37, uv.getY(q) + (y + next) / 2.4);
-        const yy = p.getY(q) + (y + next) / 2 - H, out = Math.max(0, Math.abs(x) - W / 2);
-        const up = yy >= -0.04 ? 0.6 * edge(yy, 0.14) + 0.3 * edge(yy, 0.8) : 0;
-        c.setX(q, 1 + up * edge(out, 0.2));
-        if (!behind && yy < 0) c.setY(q, 1 - 0.45 * edge(out, 0.14)); // in the block's shade
+    const x = -sw / 2 + (s + 0.5) * (sw / count), behind = Math.abs(x) < W / 2 - 0.03, out = Math.max(0, Math.abs(x) - W / 2);
+    for (const ys of behind ? [[...under, FOOT + 0.03], [H - 0.03, ...up]] : [[...under, FOOT, H - 0.03, ...up]]) {
+      for (let k = 0; k + 1 < ys.length; k++) {
+        const y = ys[k], next = ys[k + 1], b = box(0.05, next - y, 0.06, 1.2);
+        b.setIndex([...b.index.array].filter((_, q) => q < 12 || (q >= 24 && q < 30))); // the sides and the front
+        const g = normalizeAttributes(b);
+        const uv = g.attributes.uv, p = g.attributes.position, c = g.attributes.color;
+        for (let q = 0; q < uv.count; q++) {
+          uv.setXY(q, uv.getX(q) + s * 0.37, uv.getY(q) + (y + next) / 2.4);
+          const yy = p.getY(q) + (y + next) / 2, over = yy - H, down = FOOT - yy;
+          const lit = over >= -0.04 ? 0.6 * edge(over, 0.14) + 0.3 * edge(over, 0.8) : down >= -0.04 ? 0.7 * edge(down, 0.13) + 0.34 * edge(down, 0.42) : 0;
+          c.setX(q, 1 + lit * edge(out, 0.2));
+          // in the block's shade: beside it, and under it
+          if (!behind && over < 0 && down < 0.001) c.setY(q, 1 - 0.45 * edge(out, 0.14));
+          else if (down > 0) c.setY(q, 1 - 0.34 * edge(down, 0.4) * edge(out, 0.14));
+        }
+        put(M.oakSlat, g, x, (y + next) / 2, 0.05);
       }
-      put(M.oakSlat, g, x, (y + next) / 2, 0.05);
-      y = next;
     }
-    const back = box(0.05, y1 - y0, 0.06, 1.2); // in one piece, for the shadow it casts
+    const back = box(0.05, y1 - 0.015, 0.06, 1.2); // in one piece, for the shadow it casts
     back.setIndex([...back.index.array].slice(30));
-    put(M.oakSlat, back, x, (y0 + y1) / 2, 0.05);
+    put(M.oakSlat, back, x, (0.015 + y1) / 2, 0.05);
   }
 
   // ---------- the block: front, ends, top ----------
@@ -167,12 +167,16 @@ export function addShoeWall({ M, wash, solid, skirts, m, slats }) {
     }
   });
   for (const k of [-1, 1]) {
-    const ys = [FOOT, ROWS[0] + h + 0.07, H];
+    const ys = [FOOT, (ROWS[0] + h + ROWS[1]) / 2, H];
     for (let i = 0; i < 2; i++) {
       put(stone, piece(D, ys[i + 1] - ys[i], 'calm', { turn: true, flip: k > 0, at: [i * 0.3, 0.4 + 0.2 * k], nx: 4, light: (x) => [0.16, 1 - 0.4 * edge(D / 2 + k * x, 0.1)] }), k * W / 2, (ys[i] + ys[i + 1]) / 2, D / 2, RY(k * Math.PI / 2));
     }
   }
-  for (let c = 0; c < COLS; c++) put(stone, piece(W / COLS, D, 'calm', { at: [c / 2, 0.5] }), (c - 1) * W / COLS, H, D / 2, RX(-Math.PI / 2));
+  for (let c = 0; c < COLS; c++) {
+    put(stone, piece(W / COLS, D, 'calm', { at: [c / 2, 0.5] }), (c - 1) * W / COLS, H, D / 2, RX(-Math.PI / 2));
+    // the underside is never seen from a walker's eye, but without it the sun would shine through the block onto the floor
+    put(stone, piece(W / COLS, D, 'calm', { at: [c / 2, 0.5], light: () => [0.3, 0.5] }), (c - 1) * W / COLS, FOOT, D / 2, RX(Math.PI / 2));
+  }
 
   // ---------- the niches: lit back, sides, ceiling, and the stone under the shelf ----------
   const depth = D - BACK, half = w / 2;
@@ -197,25 +201,14 @@ export function addShoeWall({ M, wash, solid, skirts, m, slats }) {
     } }), x, y0, BACK + depth / 2, RX(-Math.PI / 2));
   }
 
-  // ---------- the recessed plinth and the light under the block ----------
-  put(M.deckReveal, new THREE.BoxGeometry(W - SETBACK * 2, FOOT + 0.02, D - SETBACK), 0, FOOT / 2, (D - SETBACK) / 2);
-  const P = (x, y, z) => new THREE.Vector3(x, y, z).applyMatrix4(m);
-  const zf = D - SETBACK, xf = W / 2 - SETBACK;
-  // down the plinth, then out over the floor: round the three open sides (left, front, right) as one strip
-  const line = [[-xf, 0.02], [-xf, zf], [xf, zf], [xf, 0.02]], out = [[-1, 0], [0, 1], [1, 0]];
-  const down = [[0.003, FOOT, 0, 0.72], [0.003, FOOT * 0.6, 0, 0.5], [0.003, 0.004, 0, 0.3]];
-  const over = [[0.0, 0.0035, 0.1, 0.3], [0.06, 0.0035, 0.14, 0.24], [0.12, 0.0035, 0.12, 0.17], [0.22, 0.0035, 0.07, 0.1], [0.38, 0.0035, 0.03, 0.045], [0.62, 0.0035, 0.01, 0.014], [0.95, 0.0035, 0, 0]];
-  for (const rows of [down, over]) {
-    for (let e = 0; e < 3; e++) {
-      const [a, b] = [line[e], line[e + 1]], [ox, oz] = out[e], N = e === 1 ? 24 : 4;
-      const at = (t, r) => {
-        // corners are mitred: past its end a side leans out with its neighbour
-        const lean = r[0] * (2 * t - 1), l = e === 1 ? 1 : 0;
-        return P(a[0] + (b[0] - a[0]) * t + ox * r[0] + l * lean, r[1], a[1] + (b[1] - a[1]) * t + oz * r[0] + (l ? 0 : (e === 0 ? Math.max(0, lean) : Math.max(0, -lean))));
-      };
-      for (let j = 0; j < rows.length - 1; j++) skirts.surface((u, v) => at(1 - u, rows[j + v]), N, 1, (u, v) => { const r = rows[j + v]; return [r[2], r[3]]; });
-    }
-  }
+  // ---------- the floor under the block: out of the hall's light, in the warm strip hidden behind its foot ----------
+  const ss = THREE.MathUtils.smoothstep, X = W / 2 + 0.75, Z0 = 0.08, Z1 = 1.55;
+  skirts.surface((u, v) => new THREE.Vector3(-X + 2 * X * u, 0.0035, Z1 + (Z0 - Z1) * v).applyMatrix4(m), 26, 16, (u, v) => {
+    const x = Math.abs(-X + 2 * X * u), z = Z1 + (Z0 - Z1) * v;
+    const shade = 0.3 * (1 - ss(x, W / 2 - 0.35, W / 2 + 0.3)) * (1 - ss(z, D - 0.3, D + 0.35));
+    const d2 = FOOT * FOOT + (z - 0.11) ** 2, light = 0.105 * (FOOT * FOOT) / d2 * (1 - ss(x, W / 2 - 0.4, X)) * (1 - ss(z, 0.7, Z1));
+    return [shade, light];
+  });
 }
 
 /** Keeps a walker off the block: pushes (x, z) of the hall out to `gap` before it. `toBay`: hall -> the bay's frame. */

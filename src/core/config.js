@@ -84,7 +84,7 @@ export function normalizeConfig(raw) {
 
 const SEASON_WORDS = { зима: 'winter', весна: 'spring', лето: 'summer', осень: 'autumn', fall: 'autumn' };
 
-/** The pairs of the shoe wall. No `seasons`: all year round. `preview` is a light splat file, `url` the full scan. */
+/** The pairs of the shoe wall. No `seasons`: all year round. `url` is the full scan (null: the niche is empty), `preview` its light version for the niche. */
 function normalizeShoes(raw) {
   const seen = new Set();
   return (Array.isArray(raw) ? raw : []).filter(Boolean).map((p, i) => {
@@ -97,7 +97,7 @@ function normalizeShoes(raw) {
     const url = scanUrl(p.url, id);
     let preview = scanUrl(p.preview, id);
     if (preview && !/\.(spz|ply|splat|ksplat)([?#]|$)/i.test(preview)) {
-      console.warn(`config.json: у пары "${id}" preview должен быть лёгким сканом (.spz или .ply), в нише останется нейтральная пара: ${preview}`);
+      console.warn(`config.json: у пары "${id}" preview должен быть лёгким сканом (.spz или .ply), в нишу пойдёт полный скан: ${preview}`);
       preview = null;
     }
     const turn = Array.isArray(p.rotation) ? p.rotation : [];

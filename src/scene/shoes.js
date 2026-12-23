@@ -2,31 +2,28 @@ import * as THREE from 'three';
 import { normalizeAttributes } from './geo.js';
 import { patchShader, addMacroVariation } from './materials.js';
 import { WALL, NICHES, NICHE_LIGHT_GLSL } from './shoeWall.js';
-import { SHOE, SHOE_FAR, PAIR } from './shoeFormData.js';
 import { openSplats, voxelHull, splatBox } from './splats.js';
 import { openFlakes, canFlake, flakePrimer } from './flakes.js';
 
 /**
  * What stands in the shoe wall: six oak shelves, each sliding out like a drawer, and the season's pairs.
  *
- * - Pairs come from config.json, block `shoes`; a niche without a pair is simply empty.
+ * - Pairs come from config.json, block `shoes`: the season's first six, in that order, from the upper left.
+ *   A pair without a `url` leaves its niche empty, lit all the same; a tap there does nothing.
  * - Only the chosen season's pairs are there at all, and only their files are ever fetched, one at a
  *   time, once the visitor is near the wall. Going away frees them.
  * - In the niches stand the light versions (`preview`, a small splat file), drawn as flakes, see flakes.js.
  *   The full scan (`url`), soft and through Spark, is fetched for the pair pulled out, and freed when it goes back.
- * - Until a file has arrived, or where there is none, a plain neutral pair stands in, as the mannequins do.
+ * - Until a pair's file has arrived, or if it cannot be had, the niche is empty too.
  *
- * Everything is in the bay's frame (see shoeWall.js). Six shelves are one draw, the stand-in pairs in the
- * niches another; the one pulled out is drawn from a finer form.
+ * Everything is in the bay's frame (see shoeWall.js). The six shelves are one draw.
  */
 const SLIDE = 0.35; // how far a pair comes out
-const REST = 0.5; // how a pair stands in its niche: turned a little, so one sees its side
+const REST = THREE.MathUtils.degToRad(35); // how a pair stands in its niche: one sees its side and its toes
 const OUT_S = 1.05, BACK_S = 0.85, SEASON_S = 0.42;
 const SPIN = 0.34; // rad/s: the slow turn of the pair pulled out
 const NEAR = 9, FAR = 13; // files are fetched within the first distance to the wall, freed past the second
-const TONES = [[0.68, 0.61, 0.53], [0.40, 0.32, 0.25], [0.76, 0.71, 0.64], [0.29, 0.25, 0.215], [0.56, 0.46, 0.36]]; // the mannequins' plaster, and deeper neighbours
-/** Where few pairs stand, by their number: never a lopsided wall. */
-const PLACED = [[], [1], [0, 2], [0, 1, 2], [0, 1, 2, 4], [0, 1, 2, 3, 5], [0, 1, 2, 3, 4, 5]];
+const FEET = [0.066, 0.046, 0.146]; // a usual pair on its shelf: a shoe's axis from the middle, half its width, half its length
 
 const smoother = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 const wrapPi = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -55,7 +52,7 @@ export class ShoeWall {
     this.scans = null; // the ScanManager, for Spark and the scans' common tone
     this.stats = { light: 0, full: 0 };
     this.slots = NICHES.map((n, index) => ({
-      ...n, index, pair: null, next: undefined, shown: 0, wait: 0, slide: 0, slideT: 0, yaw: REST, yaw0: REST, vel: 0, dragging: false, dragVel: 0, light: null, full: null,
+      ...n, index, pair: null, next: undefined, shown: 0, wait: 0, slide: 0, slideT: 0, yaw: REST, yaw0: REST, vel: 0, dragging: false, dragVel: 0, light: null, full: null, feet: FEET,
     }));
 
     const n = this.slots.length;
@@ -65,31 +62,23 @@ export class ShoeWall {
     const board = shelfGeometry();
     this.shade = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
     board.setAttribute('aPair', this.shade);
+    this.feet = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
+    board.setAttribute('aFeet', this.feet);
     this.shelves = new THREE.InstancedMesh(board, oak, n);
     this.shelves.name = 'shoe-shelves';
     this.shelves.receiveShadow = true;
 
-    const plaster = withFade(withNicheLight(new THREE.MeshStandardMaterial({ name: 'shoe-form', vertexColors: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.6 })));
-    this.forms = [SHOE_FAR, SHOE].map((data, near) => { // [in the niches, pulled out]
-      const form = pairGeometry(data);
-      form.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
-      const mesh = new THREE.InstancedMesh(form, plaster, n);
-      mesh.name = near ? 'shoe-form-near' : 'shoe-forms';
-      mesh.receiveShadow = true;
-      for (let i = 0; i < n; i++) mesh.setColorAt(i, new THREE.Color(...TONES[0]));
-      return mesh;
-    });
     this.pose();
-    // where they can ever be, drawn out or not; not measured, since at first no pair is there
-    const all = new THREE.Sphere(new THREE.Vector3(0, (WALL.ROWS[0] + WALL.ROWS[1] + WALL.NICHE_H) / 2, WALL.D), WALL.W / 2 + SLIDE);
-    for (const mesh of [this.shelves, ...this.forms]) { mesh.boundingSphere = all; this.root.add(mesh); }
+    // where they can ever be, drawn out or not
+    this.shelves.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (WALL.ROWS[0] + WALL.ROWS[1] + WALL.NICHE_H) / 2, WALL.D), WALL.W / 2 + SLIDE);
+    this.root.add(this.shelves);
   }
 
   // ------------------------------------------------------------ seasons
   /** The collection (config.json) and the season to begin with. */
   setCollection(pairs, season) {
     this.pairs = pairs;
-    if (!this.primer && pairs.some((p) => p.preview && canFlake(p.preview))) {
+    if (!this.primer && pairs.some((p) => p.url && canFlake(p.preview || p.url))) {
       this.primer = flakePrimer(); // keeps the flakes' shader alive between visits to the wall
       this.primer.position.set(0, 0.3, WALL.BACK / 2); // inside the stone
       this.root.add(this.primer);
@@ -106,23 +95,20 @@ export class ShoeWall {
     const all = this.ofSeason(season);
     this.page = page % Math.max(1, Math.ceil(all.length / this.slots.length));
     const list = all.slice(this.page * this.slots.length, (this.page + 1) * this.slots.length);
-    const want = this.slots.map(() => null);
-    PLACED[list.length].forEach((slot, i) => { want[slot] = list[i]; });
+    const want = this.slots.map((_, i) => (list[i]?.url ? list[i] : null));
     for (const s of this.slots) {
-      if (now) { this.free(s); s.pair = want[s.index]; s.next = undefined; s.shown = s.pair ? 1 : 0; this.tint(s); continue; }
+      if (now) { this.free(s); s.pair = want[s.index]; s.next = undefined; s.shown = s.pair ? 1 : 0; continue; }
       s.next = want[s.index] === s.pair ? undefined : want[s.index];
       s.wait = s.next === undefined ? 0 : s.col * 0.07 + (1 - s.row) * 0.05;
     }
     this.pose();
   }
 
-  tint(s) {
-    if (!s.pair) return;
-    s.tone = new THREE.Color(...TONES[this.pairs.indexOf(s.pair) % TONES.length]);
-  }
-
   // ------------------------------------------------------------ taking a pair out
-  /** The niche under a ray (in the hall): { slot, distance, wall: true } or null. The whole cell counts, not just the shoes. */
+  /**
+   * The wall under a ray (in the hall): { slot, empty, distance } or null. The whole cell counts, not just the shoes.
+   * `slot`: its pair, if one is there to be taken out, else -1; `empty`: a niche that holds nothing.
+   */
   pick(ray) {
     const r = ray.clone().applyMatrix4(this.toBay);
     if (r.direction.z > -1e-3 || r.origin.z < WALL.D) return null;
@@ -132,10 +118,11 @@ export class ShoeWall {
     const col = THREE.MathUtils.clamp(Math.round(x / WALL.PITCH + (WALL.COLS - 1) / 2), 0, WALL.COLS - 1);
     const inRow = y > WALL.ROWS[row] - 0.1 && y < WALL.ROWS[row] + WALL.NICHE_H + 0.1;
     const slot = this.slots.find((s) => s.row === row && s.col === col);
-    return { slot: inRow && this.has(slot) ? slot.index : -1, distance: t };
+    return { slot: inRow && this.has(slot) ? slot.index : -1, empty: inRow && !slot.pair, distance: t };
   }
 
-  has(slot) { return !!slot && !!slot.pair && slot.next === undefined; }
+  /** Whether a pair can be seen there. */
+  has(slot) { return !!slot?.pair && slot.next === undefined && !!(slot.light?.mesh || slot.full?.mesh); }
 
   /** The pair out in front, in the hall: what the camera looks at. */
   centreOf(i, out = new THREE.Vector3()) {
@@ -188,7 +175,7 @@ export class ShoeWall {
       s.wait -= dt;
       if (s.wait <= 0) {
         s.shown = s.pair && !this.calm ? Math.max(0, s.shown - dt / SEASON_S) : 0;
-        if (s.shown === 0) { this.free(s); s.pair = s.next; s.next = undefined; s.yaw = REST; this.tint(s); this.clock = 0; }
+        if (s.shown === 0) { this.free(s); s.pair = s.next; s.next = undefined; s.yaw = REST; this.clock = 0; }
         moved = true;
       }
     } else if (s.pair && s.shown < 1) { s.shown = this.calm ? 1 : Math.min(1, s.shown + dt / SEASON_S); moved = true; }
@@ -212,28 +199,16 @@ export class ShoeWall {
 
   /** Puts every shelf and pair where its slot says. */
   pose() {
-    const m = new THREE.Matrix4(), at = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
-    for (const f of this.forms) f.count = 0;
+    const m = new THREE.Matrix4(), at = new THREE.Vector3();
     for (const s of this.slots) {
       at.set(s.x, s.y, s.z + s.slide * SLIDE);
       this.shelves.setMatrixAt(s.index, m.makeTranslation(at.x, at.y, at.z));
-      const there = s.pair ? s.shown : 0;
+      const there = s.pair ? s.shown * Math.max(s.light?.mesh ? s.light.on : 0, s.full?.mesh ? s.full.on : 0) : 0;
       this.shade.setXYZ(s.index, Math.cos(s.yaw), Math.sin(s.yaw), there * there * (3 - 2 * there));
-      // the stand-in gives way to a scan that has come
-      const scan = Math.max(s.light?.mesh ? s.light.on : 0, s.full?.mesh ? s.full.on : 0);
-      if (there * (1 - scan) > 0) { // only what is there gets drawn
-        const f = this.forms[s.slide > 0 || this.selected === s.index ? 1 : 0], k = f.count++;
-        f.geometry.attributes.aFade.setX(k, there * (1 - scan));
-        f.setMatrixAt(k, m.compose(at, q.setFromAxisAngle(up, s.yaw), one));
-        f.setColorAt(k, s.tone);
-      }
+      this.feet.setXYZ(s.index, ...s.feet);
       for (const v of [s.light, s.full]) if (v?.holder) { v.holder.position.copy(at); v.holder.rotation.y = s.yaw; }
     }
-    for (const a of [this.shelves.instanceMatrix, this.shade]) a.needsUpdate = true;
-    for (const f of this.forms) {
-      f.visible = f.count > 0;
-      if (f.visible) for (const a of [f.instanceMatrix, f.instanceColor, f.geometry.attributes.aFade]) a.needsUpdate = true;
-    }
+    for (const a of [this.shelves.instanceMatrix, this.shade, this.feet]) a.needsUpdate = true;
   }
 
   // ------------------------------------------------------------ scans
@@ -245,12 +220,12 @@ export class ShoeWall {
     if (this.busy || distance > NEAR) return;
     const out = this.slots[this.selected];
     if (out?.pair?.url && !out.full && out.next === undefined) { this.load(out, 'full'); return; }
-    const s = this.slots.find((x) => x.next === undefined && x.pair?.preview && !x.light);
+    const s = this.slots.find((x) => x.next === undefined && x.pair && !x.light);
     if (s) this.load(s, 'light');
   }
 
   async load(s, kind) {
-    const pair = s.pair, url = kind === 'full' ? pair.url : pair.preview;
+    const pair = s.pair, url = kind === 'full' ? pair.url : pair.preview || pair.url;
     const scan = s[kind] = { url, on: 0, mesh: null, holder: null, failed: false };
     this.busy = scan;
     let mesh = null;
@@ -258,19 +233,19 @@ export class ShoeWall {
       if (kind === 'light' && canFlake(url)) { mesh = await openFlakes(url); this.primer.visible = false; }
       else mesh = await openSplats(await this.scans.spark(), url);
       if (s[kind] !== scan) { mesh.dispose(); return; } // the season changed, or the visitor left
-      this.mount(scan, mesh, pair, kind === 'full');
+      s.feet = this.mount(scan, mesh, pair, kind === 'full');
       this.stats[kind]++;
       this.pose();
     } catch (err) {
       mesh?.dispose?.();
       if (s[kind] === scan) scan.failed = true;
-      console.warn(`Скан пары «${pair.name}» не загрузился, остаётся ${kind === 'full' ? 'лёгкая версия' : 'нейтральная пара'} (${url}):`, err?.message || err);
+      console.warn(`Скан пары «${pair.name}» не загрузился, ${kind === 'full' ? 'остаётся лёгкая версия' : 'ниша пустая'} (${url}):`, err?.message || err);
     } finally {
       if (this.busy === scan) this.busy = null;
     }
   }
 
-  /** The pair's middle over the shelf's, its soles on the wood; a pair of an unlikely size is brought to a real one. */
+  /** The pair's middle over the shelf's, its soles on the wood; a pair of an unlikely size is brought to a real one. Returns where its feet are. */
   mount(scan, mesh, pair, full) {
     mesh.rotation.set(...pair.rotation.map((v) => THREE.MathUtils.degToRad(v)));
     const box = splatBox(mesh);
@@ -295,6 +270,7 @@ export class ShoeWall {
     }
     scan.mesh = mesh;
     this.root.add(scan.holder);
+    return feetOf(box, k);
   }
 
   /** Comes in and goes out softly; the common tone of the scans, the pair's own, and the warm light of the niche. */
@@ -347,35 +323,22 @@ function shelfGeometry() {
   return normalizeAttributes(g);
 }
 
-/** The neutral pair, from the one baked shoe: the right one, its mirror beside it, toes a little apart. Shade in the vertex colours. */
-function pairGeometry(data) {
-  const b = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), dv = new DataView(b.buffer), n = dv.getUint16(0, true), t = dv.getUint16(2, true) * 3;
-  const pos = new Float32Array(n * 6), nor = new Float32Array(n * 6), col = new Float32Array(n * 6), index = [];
-  for (let side = 0; side < 2; side++) {
-    const s = side ? 1 : -1, c = Math.cos(0.07 * s), d = Math.sin(0.07 * s);
-    for (let i = 0; i < n; i++) {
-      const o = (side * n + i) * 3, p = [0, 1, 2].map((k) => dv.getInt16(4 + i * 6 + k * 2, true) / 1e5), q = [0, 1, 2].map((k) => dv.getInt8(4 + n * 6 + i * 3 + k) / 127);
-      const [x, nx] = [-s * p[0], -s * q[0]];
-      pos.set([x * c + p[2] * d + s * PAIR.gap, p[1], p[2] * c - x * d], o);
-      nor.set([nx * c + q[2] * d, q[1], q[2] * c - nx * d], o);
-      const sole = b[4 + n * 10 + i], k = (b[4 + n * 9 + i] / 255) * (sole ? 1.14 : 1);
-      col.set([k, k * (sole ? 1.01 : 1), k * (sole ? 1.03 : 1)], o);
-    }
-    for (let i = 0; i < t; i += 3) {
-      const [e, f, g] = [0, 1, 2].map((k) => side * n + dv.getUint16(4 + n * 11 + (i + k) * 2, true));
-      if (s < 0) index.push(e, f, g); else index.push(e, g, f);
-    }
+/** Where a pair stands, from the lowest 15 mm of its scan: [a shoe's axis from the middle, half its width, half its length], in metres. */
+function feetOf({ centre, floor, xs, ys, zs }, k) {
+  const sides = [[], []], along = [];
+  for (let i = 0; i < xs.length; i++) {
+    if ((ys[i] - floor) * k > 0.015) continue;
+    const x = (xs[i] - centre.x) * k;
+    sides[x < 0 ? 0 : 1].push(Math.abs(x)); along.push(Math.abs(zs[i] - centre.z) * k);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.setIndex(index);
-  return g;
+  if (Math.min(sides[0].length, sides[1].length) < 20) return FEET;
+  const at = (list, p) => list.sort((a, b) => a - b)[Math.floor((list.length - 1) * p)];
+  const inner = (at(sides[0], 0.03) + at(sides[1], 0.03)) / 2, outer = (at(sides[0], 0.97) + at(sides[1], 0.97)) / 2;
+  return [(inner + outer) / 2, THREE.MathUtils.clamp((outer - inner) / 2, 0.03, 0.08), THREE.MathUtils.clamp(at(along, 0.97), 0.08, 0.2)];
 }
 
 // ------------------------------------------------------------------ materials
-/** The niche's hidden light on whatever stands or slides in it, worked out where it is (see shoeWall.js). */
+/** The niche's hidden light on the shelf that slides in it, worked out where it is (see shoeWall.js). */
 function withNicheLight(material) {
   return patchShader(material, 'nichelight', (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -406,30 +369,18 @@ function withNicheLight(material) {
 function withPairShade(material) {
   return patchShader(material, 'pairshade', (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aPair;\nvarying vec3 vFoot;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aPair, aFeet;\nvarying vec3 vFoot, vFeet;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vFoot = vec3(aPair.x * position.x - aPair.y * position.z, aPair.y * position.x + aPair.x * position.z, aPair.z * step(0.5, normal.y));`);
+        vFoot = vec3(aPair.x * position.x - aPair.y * position.z, aPair.y * position.x + aPair.x * position.z, aPair.z * step(0.5, normal.y));
+        vFeet = aFeet;`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vFoot;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFoot, vFeet;')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         if (vFoot.z > 0.0) {
-          vec2 q = vec2((abs(vFoot.x) - ${PAIR.gap.toFixed(3)}) / ${PAIR.halfW.toFixed(3)}, vFoot.y / ${PAIR.halfL.toFixed(3)});
-          float e = (length(q) - 1.0) * ${PAIR.halfW.toFixed(3)}; // metres past the foot's edge, roughly
+          vec2 q = vec2((abs(vFoot.x) - vFeet.x) / vFeet.y, vFoot.y / vFeet.z);
+          float e = (length(q) - 1.0) * vFeet.y; // metres past the foot's edge, roughly
           float shade = 1.0 - vFoot.z * (0.62 * exp(-max(e, 0.0) / 0.018) + 0.16 * exp(-max(e, 0.0) / 0.07));
           reflectedLight.indirectDiffuse *= shade; reflectedLight.directDiffuse *= shade; reflectedLight.indirectSpecular *= shade; reflectedLight.directSpecular *= shade;
         }`);
-  });
-}
-
-/** Comes and goes as fine grain, still opaque: nothing to sort, no second pass. */
-function withFade(material) {
-  return patchShader(material, 'pairfade', (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aFade;\nvarying float vFade;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = aFade;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        if (vFade < 0.999 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > vFade) discard;`);
   });
 }

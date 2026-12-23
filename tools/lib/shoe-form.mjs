@@ -1,5 +1,4 @@
-// A plain low shoe as a shape, no texture: the neutral pair of the shoe wall (baked into the app by
-// tools/bake-shoe-form.mjs), and what tools/make-test-shoes.mjs scatters its test splats over.
+// A plain low shoe as a shape, no texture: what tools/make-test-shoes.mjs scatters its test splats over.
 //
 // The upper is a distance field (outline of the sole, height along the foot, the opening) meshed with
 // surface nets; the sole is lofted from the outline, so the line between them is a clean one.
