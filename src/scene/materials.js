@@ -87,6 +87,14 @@ export function addMacroVariation(material, { scale = 0.12, amount = 0.1, desat 
   return material;
 }
 
+/** The picture's colour drawn towards grey, as addMacroVariation does, without its noise. */
+function desaturated(material, amount) {
+  return patchShader(material, `desat${amount}`, (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114))), ${amount.toFixed(3)});`);
+  });
+}
+
 function standardFromSet(set, params = {}) {
   const m = new THREE.MeshStandardMaterial({
     map: set.map,
@@ -121,6 +129,12 @@ export function createMaterials() {
     roughness: 0.85, normalScale: new THREE.Vector2(0.8, 0.8), color: new THREE.Color(1.08, 1.07, 1.05),
   }), { scale: 0.2, amount: 0.06, desat: 0.35 });
   addSlabVariation(M.stone, { amount: 0.07 });
+
+  // ... and for the shoe wall, close to the eye and large in the picture: its pieces carry slab tone, wall wash
+  // and hidden light in their vertices (see shoeWall.js), so nothing of that is worked out per pixel
+  M.stoneBaked = desaturated(standardFromSet(travertine, {
+    roughness: 0.85, normalScale: new THREE.Vector2(0.8, 0.8), color: new THREE.Color(1.08, 1.07, 1.05),
+  }), 0.45);
 
   // smooth honed limestone, no joints: turned/cast pieces (planters, podium drums)
   M.stoneSmooth = addMacroVariation(new THREE.MeshStandardMaterial({

@@ -59,15 +59,16 @@ float nicheLight(vec3 p, vec3 n) { // p: x from the niche's middle, y below its 
 
 /**
  * Light baked into the vertices of a lit material: colour r - 1 is warm light falling there, g how open
- * the place is. Geometry that knows nothing of it carries (1, 1, 1) and stays as it was.
+ * the place is, b the piece's own tone. Geometry that knows nothing of it carries (1, 1, 1) and stays as it was.
  */
 export function withBakedLight(material) {
   return patchShader(material, 'bakedlight', (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying vec2 vBaked;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBaked = vec2(color.r - 1.0, color.g);');
+      .replace('#include <common>', '#include <common>\nattribute vec3 color;\nvarying vec3 vBaked;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBaked = vec3(color.r - 1.0, color.gb);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vBaked;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBaked;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= vBaked.z;')
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         reflectedLight.indirectDiffuse *= vBaked.y; reflectedLight.directDiffuse *= vBaked.y; reflectedLight.indirectSpecular *= vBaked.y;
         reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(${GLOW.map((c) => c.toFixed(3)).join(', ')}) * vBaked.x;`);
@@ -77,6 +78,7 @@ export function withBakedLight(material) {
 /** Whole slabs of the travertine picture, in its 2048 pixels (y down), 2.4 m across: every piece is cut from one. */
 const PX = 2.4 / 2048;
 const SLABS = { calm: [123, 424, 827, 487], warm: [1210, 911, 662, 486], plain: [39, 0, 661, 424], soft: [700, 0, 625, 424], even: [627, 911, 583, 486] };
+const TONE = { calm: 1.0, warm: 0.972, plain: 1.026, soft: 0.986, even: 1.012 }; // slab from slab, as on the walls
 
 /** A flat piece of stone w x h (front +z), cut from one slab, `at` 0..1 where in it; `light(x, y)` -> [light, open]. */
 function piece(w, h, slab, { nx = 1, ny = 1, flip = false, turn = false, at = [0.5, 0.5], light = null } = {}) {
@@ -91,20 +93,23 @@ function piece(w, h, slab, { nx = 1, ny = 1, flip = false, turn = false, at = [0
     if (flip) a = 1 - a;
     uv.setXY(i, (x0 + a * pw * k) / 2048, 1 - (y0 + b * ph * k) / 2048);
   }
-  if (light) {
-    const c = new Float32Array(pos.count * 3).fill(1);
-    for (let i = 0; i < pos.count; i++) { const [l, o] = light(pos.getX(i), pos.getY(i)); c[i * 3] = 1 + l; c[i * 3 + 1] = o; }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
-  }
+  const c = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) { const [l, o] = light?.(pos.getX(i), pos.getY(i)) ?? [0, 1]; c.set([1 + l, o, TONE[slab]], i * 3); }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   return g;
 }
 
-/** Adds the block, its niches and the slats round it to the hall's batches. `m`: the bay's frame. */
-export function addShoeWall({ M, stone, solid, skirts, m, slats }) {
-  const { W, H, D, BACK, FOOT, SETBACK, PITCH, NICHE_W: w, NICHE_H: h, ROWS, COLS, END } = WALL;
+/** Adds the block, its niches and the slats round it to the hall's batches. `m`: the bay's frame; `wash(p)`: the ceiling's light on a wall there. */
+export function addShoeWall({ M, wash, solid, skirts, m, slats }) {
+  const { W, H, D, BACK, FOOT, SETBACK, PITCH, NICHE_W: w, NICHE_H: h, ROWS, COLS, END } = WALL, stone = M.stoneBaked;
   const put = (mat, g, x, y, z, turn = null) => {
     if (turn) g.applyMatrix4(turn);
-    solid.add(mat, normalizeAttributes(g.applyMatrix4(new THREE.Matrix4().makeTranslation(x, y, z))).applyMatrix4(m));
+    g = normalizeAttributes(g.applyMatrix4(new THREE.Matrix4().makeTranslation(x, y, z))).applyMatrix4(m);
+    if (mat === stone) { // every piece of it lies in the ceiling's light on the walls, too
+      const p = g.attributes.position, c = g.attributes.color, at = new THREE.Vector3();
+      for (let i = 0; i < p.count; i++) c.setX(i, c.getX(i) + wash(at.fromBufferAttribute(p, i)));
+    }
+    solid.add(mat, g);
   };
   const RX = (a) => new THREE.Matrix4().makeRotationX(a), RY = (a) => new THREE.Matrix4().makeRotationY(a);
   const edge = (d, s) => Math.exp(-Math.max(0, d) / s);
@@ -115,13 +120,15 @@ export function addShoeWall({ M, stone, solid, skirts, m, slats }) {
   put(M.slatGap, new THREE.BoxGeometry(sw, sh + 0.1, 0.02), 0, sh / 2 + 0.05, 0.01);
   for (let s = 0; s < count; s++) {
     const x = -sw / 2 + (s + 0.5) * (sw / count), behind = Math.abs(x) < W / 2 - 0.03;
-    const y0 = behind ? H - 0.03 : 0.015, y1 = 0.1 + sh, cut = 14;
+    const y0 = behind ? H - 0.03 : 0.015, y1 = 0.1 + sh, cut = 10;
     // short pieces near the block's top, where the light behind it fades quickly
     let y = y0;
     for (let k = 0; k < cut; k++) {
       const next = k === cut - 1 ? y1 : Math.max(y + 0.01, H - 0.03 + (y1 - H + 0.03) * ((k + 1) / cut) ** 2.6);
       if (next <= y) continue;
-      const g = normalizeAttributes(box(0.05, next - y, 0.06, 1.2));
+      const b = box(0.05, next - y, 0.06, 1.2);
+      b.setIndex([...b.index.array].filter((_, q) => q < 12 || (q >= 24 && q < 30))); // the sides and the front
+      const g = normalizeAttributes(b);
       const uv = g.attributes.uv, p = g.attributes.position, c = g.attributes.color;
       for (let q = 0; q < uv.count; q++) {
         uv.setXY(q, uv.getX(q) + s * 0.37, uv.getY(q) + (y + next) / 2.4);
@@ -133,6 +140,9 @@ export function addShoeWall({ M, stone, solid, skirts, m, slats }) {
       put(M.oakSlat, g, x, (y + next) / 2, 0.05);
       y = next;
     }
+    const back = box(0.05, y1 - y0, 0.06, 1.2); // in one piece, for the shadow it casts
+    back.setIndex([...back.index.array].slice(30));
+    put(M.oakSlat, back, x, (y0 + y1) / 2, 0.05);
   }
 
   // ---------- the block: front, ends, top ----------
@@ -141,19 +151,19 @@ export function addShoeWall({ M, stone, solid, skirts, m, slats }) {
   const bands = [[FOOT, ROWS[0]], [ROWS[0] + h, ROWS[1]], [ROWS[1] + h, H]];
   const faces = ['calm', 'plain', 'warm', 'soft', 'even'];
   // the hall's own light is thin this far under the ceiling ring: the front is a little lit from above, evenly
-  const wash = (y) => 0.3 + 0.12 * THREE.MathUtils.smoothstep(y, 0.2, H);
+  const lit = (y) => 0.3 + 0.12 * THREE.MathUtils.smoothstep(y, 0.2, H);
   bands.forEach(([y0, y1], b) => {
     for (let c = 0; c < COLS; c++) {
       const x0 = col(c) - PITCH / 2 - (c === 0 ? END : 0), x1 = col(c) + PITCH / 2 + (c === COLS - 1 ? END : 0);
       const at = [(b * 0.37 + c * 0.21) % 1, [0.9, 0.15, 0.5][b]];
-      put(stone, piece(x1 - x0, y1 - y0, faces[(c * 2 + b * 3) % 5], { flip: (b + c) % 2 === 1, at, ny: 6, light: (x, y) => [wash((y0 + y1) / 2 + y), b === 0 ? 1 - 0.2 * edge(y + (y1 - y0) / 2, 0.08) : 1] }), (x0 + x1) / 2, (y0 + y1) / 2, D);
+      put(stone, piece(x1 - x0, y1 - y0, faces[(c * 2 + b * 3) % 5], { flip: (b + c) % 2 === 1, at, nx: 2, ny: 6, light: (x, y) => [lit((y0 + y1) / 2 + y), b === 0 ? 1 - 0.2 * edge(y + (y1 - y0) / 2, 0.08) : 1] }), (x0 + x1) / 2, (y0 + y1) / 2, D);
     }
   });
   ROWS.forEach((y0, r) => {
     for (let c = 0; c <= COLS; c++) {
       const end = c === 0 || c === COLS, pw = end ? pier / 2 + END : pier;
       const x = c === 0 ? -W / 2 + pw / 2 : c === COLS ? W / 2 - pw / 2 : col(c) - PITCH / 2;
-      put(stone, piece(pw, h, faces[(r * 2 + c + 1) % 5], { turn: true, at: [0.2 + 0.2 * c, 0.3 + 0.4 * r], ny: 4, light: (px, py) => [wash(y0 + h / 2 + py), 1] }), x, y0 + h / 2, D);
+      put(stone, piece(pw, h, faces[(r * 2 + c + 1) % 5], { turn: true, at: [0.2 + 0.2 * c, 0.3 + 0.4 * r], ny: 4, light: (px, py) => [lit(y0 + h / 2 + py), 1] }), x, y0 + h / 2, D);
     }
   });
   for (const k of [-1, 1]) {

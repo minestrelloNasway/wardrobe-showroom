@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { normalizeAttributes } from './geo.js';
 import { patchShader, addMacroVariation } from './materials.js';
 import { WALL, NICHES, NICHE_LIGHT_GLSL } from './shoeWall.js';
-import { SHOE, PAIR } from './shoeFormData.js';
+import { SHOE, SHOE_FAR, PAIR } from './shoeFormData.js';
 import { openSplats, voxelHull, splatBox } from './splats.js';
 
 /**
@@ -15,7 +15,8 @@ import { openSplats, voxelHull, splatBox } from './splats.js';
  *   fetched for the pair pulled out, and freed when it goes back.
  * - Until a file has arrived, or where there is none, a plain neutral pair stands in, as the mannequins do.
  *
- * Everything is in the bay's frame (see shoeWall.js). Six shelves are one draw, six stand-in pairs another.
+ * Everything is in the bay's frame (see shoeWall.js). Six shelves are one draw, the stand-in pairs in the
+ * niches another; the one pulled out is drawn from a finer form.
  */
 const SLIDE = 0.35; // how far a pair comes out
 const REST = 0.5; // how a pair stands in its niche: turned a little, so one sees its side
@@ -67,16 +68,20 @@ export class ShoeWall {
     this.shelves.name = 'shoe-shelves';
     this.shelves.receiveShadow = true;
 
-    const form = pairGeometry();
-    this.fade = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
-    form.setAttribute('aFade', this.fade);
     const plaster = withFade(withNicheLight(new THREE.MeshStandardMaterial({ name: 'shoe-form', vertexColors: true, roughness: 0.86, metalness: 0, envMapIntensity: 0.6 })));
-    this.forms = new THREE.InstancedMesh(form, plaster, n);
-    this.forms.name = 'shoe-forms';
-    this.forms.receiveShadow = true;
-    for (let i = 0; i < n; i++) this.forms.setColorAt(i, new THREE.Color(...TONES[0]));
-    this.pose(true);
-    for (const mesh of [this.shelves, this.forms]) { mesh.computeBoundingSphere(); mesh.boundingSphere.radius += SLIDE; this.root.add(mesh); }
+    this.forms = [SHOE_FAR, SHOE].map((data, near) => { // [in the niches, pulled out]
+      const form = pairGeometry(data);
+      form.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(n), 1));
+      const mesh = new THREE.InstancedMesh(form, plaster, n);
+      mesh.name = near ? 'shoe-form-near' : 'shoe-forms';
+      mesh.receiveShadow = true;
+      for (let i = 0; i < n; i++) mesh.setColorAt(i, new THREE.Color(...TONES[0]));
+      return mesh;
+    });
+    this.pose();
+    // where they can ever be, drawn out or not; not measured, since at first no pair is there
+    const all = new THREE.Sphere(new THREE.Vector3(0, (WALL.ROWS[0] + WALL.ROWS[1] + WALL.NICHE_H) / 2, WALL.D), WALL.W / 2 + SLIDE);
+    for (const mesh of [this.shelves, ...this.forms]) { mesh.boundingSphere = all; this.root.add(mesh); }
   }
 
   // ------------------------------------------------------------ seasons
@@ -102,13 +107,12 @@ export class ShoeWall {
       s.next = want[s.index] === s.pair ? undefined : want[s.index];
       s.wait = s.next === undefined ? 0 : s.col * 0.07 + (1 - s.row) * 0.05;
     }
-    this.pose(true);
+    this.pose();
   }
 
   tint(s) {
     if (!s.pair) return;
-    this.forms.setColorAt(s.index, new THREE.Color(...TONES[this.pairs.indexOf(s.pair) % TONES.length]));
-    this.forms.instanceColor.needsUpdate = true;
+    s.tone = new THREE.Color(...TONES[this.pairs.indexOf(s.pair) % TONES.length]);
   }
 
   // ------------------------------------------------------------ taking a pair out
@@ -203,6 +207,7 @@ export class ShoeWall {
   /** Puts every shelf and pair where its slot says. */
   pose() {
     const m = new THREE.Matrix4(), at = new THREE.Vector3(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
+    for (const f of this.forms) f.count = 0;
     for (const s of this.slots) {
       at.set(s.x, s.y, s.z + s.slide * SLIDE);
       this.shelves.setMatrixAt(s.index, m.makeTranslation(at.x, at.y, at.z));
@@ -210,12 +215,19 @@ export class ShoeWall {
       this.shade.setXYZ(s.index, Math.cos(s.yaw), Math.sin(s.yaw), there * there * (3 - 2 * there));
       // the stand-in gives way to a scan that has come
       const scan = Math.max(s.light?.mesh ? s.light.on : 0, s.full?.mesh ? s.full.on : 0);
-      this.fade.setX(s.index, there * (1 - scan));
-      this.forms.setMatrixAt(s.index, m.compose(at, q.setFromAxisAngle(up, s.yaw), one));
+      if (there * (1 - scan) > 0) { // only what is there gets drawn
+        const f = this.forms[s.slide > 0 || this.selected === s.index ? 1 : 0], k = f.count++;
+        f.geometry.attributes.aFade.setX(k, there * (1 - scan));
+        f.setMatrixAt(k, m.compose(at, q.setFromAxisAngle(up, s.yaw), one));
+        f.setColorAt(k, s.tone);
+      }
       for (const v of [s.light, s.full]) if (v?.holder) { v.holder.position.copy(at); v.holder.rotation.y = s.yaw; }
     }
-    for (const a of [this.shelves.instanceMatrix, this.forms.instanceMatrix, this.shade, this.fade]) a.needsUpdate = true;
-    this.forms.visible = this.slots.some((s) => this.fade.getX(s.index) > 0);
+    for (const a of [this.shelves.instanceMatrix, this.shade]) a.needsUpdate = true;
+    for (const f of this.forms) {
+      f.visible = f.count > 0;
+      if (f.visible) for (const a of [f.instanceMatrix, f.instanceColor, f.geometry.attributes.aFade]) a.needsUpdate = true;
+    }
   }
 
   // ------------------------------------------------------------ scans
@@ -329,8 +341,8 @@ function shelfGeometry() {
 }
 
 /** The neutral pair, from the one baked shoe: the right one, its mirror beside it, toes a little apart. Shade in the vertex colours. */
-function pairGeometry() {
-  const b = Uint8Array.from(atob(SHOE), (c) => c.charCodeAt(0)), dv = new DataView(b.buffer), n = dv.getUint16(0, true), t = dv.getUint16(2, true) * 3;
+function pairGeometry(data) {
+  const b = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), dv = new DataView(b.buffer), n = dv.getUint16(0, true), t = dv.getUint16(2, true) * 3;
   const pos = new Float32Array(n * 6), nor = new Float32Array(n * 6), col = new Float32Array(n * 6), index = [];
   for (let side = 0; side < 2; side++) {
     const s = side ? 1 : -1, c = Math.cos(0.07 * s), d = Math.sin(0.07 * s);
@@ -407,8 +419,7 @@ function withFade(material) {
   return patchShader(material, 'pairfade', (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aFade;\nvarying float vFade;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = aFade;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\nif (aFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = aFade;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vFade;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>

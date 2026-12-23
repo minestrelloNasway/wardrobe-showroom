@@ -34,8 +34,8 @@ export function buildAtrium(M) {
   // everything above the walls (ceiling ring, drum, dome frame): it casts its own soft shadow, see lighting.js
   const upper = new Batch();
 
-  const wallMat = withBakedLight(withWallWash(addSlabVariation(addMacroVariation(M.stone.clone(), { scale: 0.2, amount: 0.06, desat: 0.45 }), { amount: 0.06 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H }));
-  withBakedLight(M.oakSlat);
+  const wallMat = withWallWash(addSlabVariation(addMacroVariation(M.stone.clone(), { scale: 0.2, amount: 0.06, desat: 0.45 }), { amount: 0.06 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
+  withBakedLight(M.oakSlat); withBakedLight(M.stoneBaked);
   const plasterWall = withWallWash(addMacroVariation(M.plaster.clone(), { scale: 0.35, amount: 0.035 }), { R: R_WALL, bays: BAYS, ceiling: WALL_H });
   const floorMat = withFloorPools(M.floor, { r: R_WALL - 1.1, bays: BAYS });
 
@@ -116,7 +116,7 @@ export function buildAtrium(M) {
 
     if (type === 'shoes') {
       const sw = openW - 0.4;
-      addShoeWall({ M, stone: wallMat, solid, skirts, m, slats: { sw, sh: WALL_H - 0.6, count: Math.floor(sw / 0.09) } });
+      addShoeWall({ M, wash: (p) => wallWash(p, { R: R_WALL, bays: BAYS, ceiling: WALL_H }), solid, skirts, m, slats: { sw, sh: WALL_H - 0.6, count: Math.floor(sw / 0.09) } });
       shoeBay = m;
     } else if (type === 'store') {
       const gw = openW - 0.7, gh = 3.6, y0 = 0.25;
@@ -288,6 +288,13 @@ function buildDome(M, R, baseY, H, solid) {
  * Fake downlight wall-wash: warm scallops on the wall below each ceiling downlight,
  * added as irradiance x albedo (cheap stand-in for 16 spot lights).
  */
+/** withWallWash's light at a point of the hall, for what has it baked in: the same sum, times its colour. */
+function wallWash(p, { R, bays, ceiling }) {
+  const k = (Math.atan2(p.x, p.z) / (2 * Math.PI)) * bays + 0.5, da = ((k - Math.floor(k) - 0.5) * 2 * Math.PI * R) / bays;
+  const below = ceiling - p.y, spread = 0.35 + below * 0.3, S = THREE.MathUtils.smoothstep;
+  return Math.exp((-da * da) / (2 * spread * spread)) * S(below, 0.15, 1.3) * Math.exp(-below * 0.42) * S(Math.hypot(p.x, p.z), R - 1.5, R - 0.6) * 1.6;
+}
+
 function withWallWash(material, { R, bays, ceiling }) {
   const prev = material.onBeforeCompile;
   const prevKey = material.customProgramCacheKey?.() ?? '';
