@@ -4,6 +4,7 @@ import { patchShader, addMacroVariation } from './materials.js';
 import { WALL, NICHES, NICHE_LIGHT_GLSL } from './shoeWall.js';
 import { SHOE, SHOE_FAR, PAIR } from './shoeFormData.js';
 import { openSplats, voxelHull, splatBox } from './splats.js';
+import { openFlakes, canFlake, flakePrimer } from './flakes.js';
 
 /**
  * What stands in the shoe wall: six oak shelves, each sliding out like a drawer, and the season's pairs.
@@ -11,8 +12,8 @@ import { openSplats, voxelHull, splatBox } from './splats.js';
  * - Pairs come from config.json, block `shoes`; a niche without a pair is simply empty.
  * - Only the chosen season's pairs are there at all, and only their files are ever fetched, one at a
  *   time, once the visitor is near the wall. Going away frees them.
- * - In the niches stand the light versions (`preview`, a small splat file). The full scan (`url`) is
- *   fetched for the pair pulled out, and freed when it goes back.
+ * - In the niches stand the light versions (`preview`, a small splat file), drawn as flakes, see flakes.js.
+ *   The full scan (`url`), soft and through Spark, is fetched for the pair pulled out, and freed when it goes back.
  * - Until a file has arrived, or where there is none, a plain neutral pair stands in, as the mannequins do.
  *
  * Everything is in the bay's frame (see shoeWall.js). Six shelves are one draw, the stand-in pairs in the
@@ -88,6 +89,11 @@ export class ShoeWall {
   /** The collection (config.json) and the season to begin with. */
   setCollection(pairs, season) {
     this.pairs = pairs;
+    if (!this.primer && pairs.some((p) => p.preview && canFlake(p.preview))) {
+      this.primer = flakePrimer(); // keeps the flakes' shader alive between visits to the wall
+      this.primer.position.set(0, 0.3, WALL.BACK / 2); // inside the stone
+      this.root.add(this.primer);
+    }
     this.setSeason(season, { now: true });
   }
 
@@ -249,8 +255,8 @@ export class ShoeWall {
     this.busy = scan;
     let mesh = null;
     try {
-      const mod = await this.scans.spark();
-      mesh = await openSplats(mod, url);
+      if (kind === 'light' && canFlake(url)) { mesh = await openFlakes(url); this.primer.visible = false; }
+      else mesh = await openSplats(await this.scans.spark(), url);
       if (s[kind] !== scan) { mesh.dispose(); return; } // the season changed, or the visitor left
       this.mount(scan, mesh, pair, kind === 'full');
       this.stats[kind]++;
@@ -276,6 +282,7 @@ export class ShoeWall {
     }
     mesh.scale.setScalar(k);
     mesh.position.set(-box.centre.x * k, -box.floor * k, -box.centre.z * k);
+    mesh.settle?.();
     mesh.opacity = 0;
     scan.holder = new THREE.Group();
     scan.holder.name = `shoe-scan-${pair.id}`;

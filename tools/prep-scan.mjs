@@ -17,7 +17,7 @@
 // подошвы на y = 0, длина туфли --length (30 см). Кроме .ply и .spz пишет лёгкую версию -lite.spz для ниши.
 //
 //   node tools/prep-scan.mjs пара.ply --shoes [--out public/scans/loafers] [--length 0.3] [--turn 0]
-//        [--lite 14000] [--min-opacity 0.12] [--up flip]
+//        [--lite 6000] [--min-opacity 0.12] [--up flip]
 //
 // Метры. Если скан снят в других единицах, задайте --scale (например 0.01 для сантиметров).
 import { statSync } from 'node:fs';
@@ -27,7 +27,7 @@ import { prepShoes, lighten } from './lib/prep-shoes.mjs';
 
 const args = process.argv.slice(2);
 if (!args.length || args.includes('-h') || args.includes('--help')) {
-  console.log('usage: node tools/prep-scan.mjs input.ply [--out path/name] [--radius 0.55] [--height 2.05] [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up auto|y|-y|z|-z] [--scale 1] [--floor-cut 0.015]\n       node tools/prep-scan.mjs input.ply --shoes [--out path/name] [--length 0.3] [--turn 0] [--lite 14000] [--min-opacity 0.12] [--up flip]');
+  console.log('usage: node tools/prep-scan.mjs input.ply [--out path/name] [--radius 0.55] [--height 2.05] [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up auto|y|-y|z|-z] [--scale 1] [--floor-cut 0.015]\n       node tools/prep-scan.mjs input.ply --shoes [--out path/name] [--length 0.3] [--turn 0] [--lite 6000] [--min-opacity 0.12] [--up flip]');
   process.exit(args.length ? 0 : 1);
 }
 const input = args[0];
@@ -68,7 +68,7 @@ function shoes() {
   console.log('удалено:');
   for (const [what, n] of Object.entries(r.removed)) console.log(`  ${what}: ${n.toLocaleString('ru')}`);
   if (restCount) console.log(`  f_rest: ${restCount} чисел на сплат выброшено`);
-  const lite = lighten(r.splats, number('lite', 14000));
+  const lite = lighten(r.splats, number('lite', 6000));
   const ply = writePly(`${out}.ply`, r.splats), spz = writeSpz(`${out}.spz`, r.splats), light = writeSpz(`${out}-lite.spz`, lite);
   console.log('итог:');
   console.log(`  сплатов: ${inCount.toLocaleString('ru')} → ${r.splats.count.toLocaleString('ru')}, в лёгкой версии ${lite.count.toLocaleString('ru')}`);

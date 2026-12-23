@@ -256,7 +256,9 @@ export function prepShoes(s, { length = 0.3, minOpacity = 0.12, turn = 0, up = n
 }
 
 /** A light version: neighbouring splats merged into one of the same middle, spread and colour, about `target` in all. */
-export function lighten(s, target = 14000) {
+export function lighten(all, target = 6000) {
+  // under the soles there is only what is left of a reflection: few splats, but each would become a flake and lift the pair
+  const seen = shown(all), s = select(all, seen.map((v, i) => +(v && all.y[i] > -0.002)));
   if (s.count <= target) return s;
   const group = (cell) => {
     const g = new Map();
@@ -285,18 +287,70 @@ export function lighten(s, target = 14000) {
       for (let a = 0; a < 3; a++) for (let b = a; b < 3; b++) c[q++] += (w[k] / W) * (d[a] * d[b] + A[0][a] * A[0][b] + A[1][a] * A[1][b] + A[2][a] * A[2][b]);
     });
     const e = eigen3(c), sd = e.map(([v]) => Math.sqrt(Math.max(v, 1e-9)));
-    let [u, v] = [unit(e[0][1]), unit(e[1][1])]; const t = cross(u, v); // columns of a rotation
-    const R = [[u[0], v[0], t[0]], [u[1], v[1], t[1]], [u[2], v[2], t[2]]], tr = R[0][0] + R[1][1] + R[2][2];
-    let q;
-    if (tr > 0) { const h = Math.sqrt(tr + 1) * 2; q = [h / 4, (R[2][1] - R[1][2]) / h, (R[0][2] - R[2][0]) / h, (R[1][0] - R[0][1]) / h]; } else {
-      const k = R[0][0] > R[1][1] && R[0][0] > R[2][2] ? 0 : R[1][1] > R[2][2] ? 1 : 2, a = (k + 1) % 3, b = (k + 2) % 3, h = Math.sqrt(Math.max(1e-12, 1 + R[k][k] - R[a][a] - R[b][b])) * 2;
-      q = [(R[b][a] - R[a][b]) / h, 0, 0, 0]; q[1 + k] = h / 4; q[1 + a] = (R[a][k] + R[k][a]) / h; q[1 + b] = (R[b][k] + R[k][b]) / h;
-    }
+    const q = rotationOf(unit(e[0][1]), unit(e[1][1]));
     o.x[j] = mean[0]; o.y[j] = mean[1]; o.z[j] = mean[2];
     for (let k = 0; k < 3; k++) { o.dc[k][j] = col[k]; o.scale[k][j] = Math.log(sd[k]); }
     for (let k = 0; k < 4; k++) o.rot[k][j] = q[k];
     o.opacity[j] = logit(Math.min(0.985, Math.max(0.05, mass / (sd[0] * sd[1]))));
     j++;
   }
+  evenOut(o);
   return o;
+}
+
+/**
+ * What of a prepared pair can be seen at all, from round about and above: a depth picture from each of 120
+ * directions. The inside of an upper seen by nobody, and all under the soles, would only show between the flakes.
+ */
+function shown(s) {
+  const CELL = 0.002, N = 260, SLACK = 0.002, seen = new Uint8Array(s.count), depth = new Float32Array(N * N), cell = new Int32Array(s.count), far = new Float32Array(s.count);
+  const solid = Uint8Array.from(s.opacity, (v) => +(sigmoid(v) >= 0.5));
+  for (const up of [0.02, 0.3, 0.6, 0.9, 1.25]) for (let t = 0; t < 24; t++) {
+    const side = (t / 24) * Math.PI * 2, d = [Math.sin(side) * Math.cos(up), Math.sin(up), Math.cos(side) * Math.cos(up)], r = [Math.cos(side), 0, -Math.sin(side)], u = [-Math.sin(side) * Math.sin(up), Math.cos(up), -Math.cos(side) * Math.sin(up)];
+    depth.fill(-9);
+    for (let i = 0; i < s.count; i++) {
+      const y = s.y[i] - 0.06, a = Math.floor((s.x[i] * r[0] + s.z[i] * r[2]) / CELL + N / 2), b = Math.floor((s.x[i] * u[0] + y * u[1] + s.z[i] * u[2]) / CELL + N / 2);
+      far[i] = s.x[i] * d[0] + y * d[1] + s.z[i] * d[2];
+      cell[i] = a < 1 || b < 1 || a >= N - 1 || b >= N - 1 ? -1 : b * N + a;
+      if (cell[i] < 0) seen[i] = 1;
+      else if (solid[i]) for (let e = -N; e <= N; e += N) for (let c = -1; c <= 1; c++) if (far[i] > depth[cell[i] + e + c]) depth[cell[i] + e + c] = far[i];
+    }
+    for (let i = 0; i < s.count; i++) if (!seen[i] && far[i] > depth[cell[i]] - SLACK) seen[i] = 1;
+  }
+  return seen;
+}
+
+/** The rotation (w, x, y, z) that lays the first two axes along u and v. */
+function rotationOf(u, v) {
+  const t = cross(u, v), R = [[u[0], v[0], t[0]], [u[1], v[1], t[1]], [u[2], v[2], t[2]]], tr = R[0][0] + R[1][1] + R[2][2];
+  if (tr > 0) { const h = Math.sqrt(tr + 1) * 2; return [h / 4, (R[2][1] - R[1][2]) / h, (R[0][2] - R[2][0]) / h, (R[1][0] - R[0][1]) / h]; }
+  const k = R[0][0] > R[1][1] && R[0][0] > R[2][2] ? 0 : R[1][1] > R[2][2] ? 1 : 2, a = (k + 1) % 3, b = (k + 2) % 3, h = Math.sqrt(Math.max(1e-12, 1 + R[k][k] - R[a][a] - R[b][b])) * 2;
+  const q = [(R[b][a] - R[a][b]) / h, 0, 0, 0]; q[1 + k] = h / 4; q[1 + a] = (R[a][k] + R[k][a]) / h; q[1 + b] = (R[b][k] + R[k][b]) / h;
+  return q;
+}
+
+/**
+ * Each splat takes the mean colour of its neighbours within `r`, those of a like tone (a sole's edge and the dark
+ * inside of a shoe stay what they are). In its niche a light pair is drawn as hard flakes a pixel in size
+ * (src/scene/flakes.js): their scatter, which soft splats blend away, would crawl as one walks.
+ */
+function evenOut(s, r = 0.007, passes = 2) {
+  const cells = new Map(), key = (x, y, z) => ((x + 512) * 1024 + y + 512) * 1024 + z + 512, at = [s.x, s.y, s.z].map((a) => Array.from(a, (v) => Math.floor(v / r)));
+  for (let i = 0; i < s.count; i++) { const k = key(at[0][i], at[1][i], at[2][i]); if (cells.has(k)) cells.get(k).push(i); else cells.set(k, [i]); }
+  for (let t = 0; t < passes; t++) {
+    const was = s.dc.map((c) => Float32Array.from(c));
+    for (let i = 0; i < s.count; i++) {
+      let W = 0; const sum = [0, 0, 0];
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+        for (const j of cells.get(key(at[0][i] + a, at[1][i] + b, at[2][i] + c)) ?? []) {
+          const d2 = ((s.x[i] - s.x[j]) ** 2 + (s.y[i] - s.y[j]) ** 2 + (s.z[i] - s.z[j]) ** 2) / (r * r);
+          if (d2 > 1) continue;
+          const tone = [0, 1, 2].reduce((v, q) => v + (was[q][i] - was[q][j]) ** 2, 0) * 0.0796; // in units of the picture's own values, squared
+          const w = (1 - d2) * Math.exp(-tone / 0.03) * sigmoid(s.opacity[j]);
+          W += w; for (let q = 0; q < 3; q++) sum[q] += w * was[q][j];
+        }
+      }
+      if (W > 0) for (let q = 0; q < 3; q++) s.dc[q][i] = sum[q] / W;
+    }
+  }
 }
