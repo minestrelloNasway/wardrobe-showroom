@@ -269,7 +269,7 @@ export class ShoeWall {
     scan.holder.name = `shoe-scan-${pair.id}`;
     scan.holder.add(mesh);
     if (full) { // writes depth only: the soft background behind the pair stops at its edge
-      scan.hull = voxelHull(box.xs, box.ys, box.zs, k, box.centre.x * k, box.floor * k, box.centre.z * k, 0.012);
+      scan.hull = voxelHull(box.xs, box.ys, box.zs, k, box.centre.x * k, box.floor * k, box.centre.z * k, 0.01, 0.76); // small cubes: the rim they leave round a shoe is millimetres
       scan.hull.renderOrder = 20;
       scan.hull.frustumCulled = false;
       scan.holder.add(scan.hull);

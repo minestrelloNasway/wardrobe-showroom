@@ -7,9 +7,9 @@ import { isMobile } from './renderer.js';
  * Contexts:
  * - 'walk' (walking, the overview, flights): light.
  * - 'inspect' («Осмотреть» a look): the best the mode allows, and the rest of the hall softly
- *   blurred behind the figure. 'shoe', a pair off the shoe wall, is the same with little
- *   screen-space AO, or none where the hall's light is baked: the niches carry their shade already, and on
- *   the flat stone right behind the pair it only showed as clouds.
+ *   blurred behind the figure. 'shoe', a pair off the shoe wall, is the same without
+ *   screen-space AO: the niches and the shelf carry their shade already, and on the flat stone right
+ *   behind the pair it only showed as clouds and as a rim round a scan's depth hull.
  *
  * A phone is limited by pixels, not by geometry, so there the walk is drawn at 1.5x with the
  * hall's light baked (see scene/staticLight.js) and no screen-space AO; «Осмотреть» keeps its full
@@ -117,7 +117,7 @@ export class QualityManager {
   /** What the current context asks for. */
   get wanted() {
     const P = this.profile;
-    return this.ctx === 'shoe' ? { ...P.inspect, ao: P.baked ? null : P.inspect.ao } : P[this.ctx];
+    return this.ctx === 'shoe' ? { ...P.inspect, ao: null } : P[this.ctx];
   }
 
   /** Lights and materials arrive after the renderer: hand them over once built. */
@@ -182,7 +182,6 @@ export class QualityManager {
     const ao = cut ? { ...base, samples: Math.min(base.samples, cut.samples), denoise: Math.min(base.denoise, cut.denoise) } : base;
     const aoKey = `${!!c.ao}${ao.half}${ao.samples}${ao.denoise}`;
     if (force || aoKey !== this.aoKey) { this.post.setAO(ao, { on: !!c.ao, now: force }); this.aoKey = aoKey; }
-    this.post.aoGain = this.ctx === 'shoe' ? 0.35 : 1;
     this.post.setBlur(c.blur);
     if (force) this.updateDpr(true);
     else this.wantDpr = true;

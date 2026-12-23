@@ -72,7 +72,6 @@ export class PostFX {
     this.finalPass = null;
     this.focusTarget = new THREE.Vector3(0, 1.2, 0);
     this.blurAmount = 0;
-    this.aoGain = this.aoGainNow = 1; // less of the screen-space AO where it has little to add (eased in render())
   }
 
   /** One final pass, built once: bloom, ACES, vignette and SMAA (always on: no stair-steps on edges). */
@@ -108,8 +107,7 @@ export class PostFX {
     this.aoLevel += (this.aoTarget - this.aoLevel) * (1 - Math.exp(-4 * Math.max(dt, 0)));
     if (!this.baked || Math.abs(this.aoLevel - this.aoTarget) < 0.01) this.aoLevel = this.aoTarget;
     this.ao.enabled = this.aoLevel > 0.01 && !this.noAO;
-    this.aoGainNow += (this.aoGain - this.aoGainNow) * (1 - Math.exp(-3 * Math.max(dt, 0)));
-    this.ao.configuration.intensity = AO_INTENSITY * this.aoLevel * this.aoGainNow;
+    this.ao.configuration.intensity = AO_INTENSITY * this.aoLevel;
     staticUniforms.uOccAmount.value = this.baked && !this.noAO ? 1 - this.aoLevel : 0;
     if (this.dofPass.enabled) {
       this.dof.focus = this.camera.position.distanceTo(this.focusTarget);

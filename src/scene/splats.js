@@ -277,7 +277,7 @@ function measure(mesh, look) {
  * clothes, with no sharp halo of background around them.
  */
 const VOX_BOX = new THREE.BoxGeometry(1.25, 1.25, 1.25);
-export function voxelHull(xs, ys, zs, scale, cx, floor, cz, VOX = 0.03) {
+export function voxelHull(xs, ys, zs, scale, cx, floor, cz, VOX = 0.03, size = 1) {
   const key = (i, j, k) => (i + 512) * 1048576 + (j + 512) * 1024 + (k + 512);
   const count = new Map();
   for (let n = 0; n < xs.length; n++) {
@@ -300,7 +300,7 @@ export function voxelHull(xs, ys, zs, scale, cx, floor, cz, VOX = 0.03) {
   const mesh = new THREE.InstancedMesh(VOX_BOX, HULL_MAT, Math.max(1, n));
   const m = new THREE.Matrix4();
   for (let c = 0; c < n; c++) {
-    m.makeScale(VOX, VOX, VOX).setPosition((cells[c * 3] + 0.5) * VOX, Math.max(0, (cells[c * 3 + 1] + 0.5) * VOX), (cells[c * 3 + 2] + 0.5) * VOX);
+    m.makeScale(VOX * size, VOX * size, VOX * size).setPosition((cells[c * 3] + 0.5) * VOX, Math.max(0, (cells[c * 3 + 1] + 0.5) * VOX), (cells[c * 3 + 2] + 0.5) * VOX);
     mesh.setMatrixAt(c, m);
   }
   mesh.count = n;

@@ -12,14 +12,22 @@
 //        [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up auto|y|-y|z|-z] [--scale 1]
 //        [--floor-cut 0.015]
 //
+// Обувь (пара на полу) — другой режим, --shoes: находит плоскость пола при любом наклоне, срезает пол вокруг
+// и под парой, подошвы не трогает, оставляет обе туфли, убирает чужие предметы; носки на +Z, центр пары в (0, 0),
+// подошвы на y = 0, длина туфли --length (30 см). Кроме .ply и .spz пишет лёгкую версию -lite.spz для ниши.
+//
+//   node tools/prep-scan.mjs пара.ply --shoes [--out public/scans/loafers] [--length 0.3] [--turn 0]
+//        [--lite 14000] [--min-opacity 0.12] [--up flip]
+//
 // Метры. Если скан снят в других единицах, задайте --scale (например 0.01 для сантиметров).
 import { statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { readPly, writePly, writeSpz, select, sigmoid } from './lib/splat-io.mjs';
+import { prepShoes, lighten } from './lib/prep-shoes.mjs';
 
 const args = process.argv.slice(2);
 if (!args.length || args.includes('-h') || args.includes('--help')) {
-  console.log('usage: node tools/prep-scan.mjs input.ply [--out path/name] [--radius 0.55] [--height 2.05] [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up auto|y|-y|z|-z] [--scale 1] [--floor-cut 0.015]');
+  console.log('usage: node tools/prep-scan.mjs input.ply [--out path/name] [--radius 0.55] [--height 2.05] [--min-opacity 0.1] [--voxel 0.04] [--min-neighbours 6] [--up auto|y|-y|z|-z] [--scale 1] [--floor-cut 0.015]\n       node tools/prep-scan.mjs input.ply --shoes [--out path/name] [--length 0.3] [--turn 0] [--lite 14000] [--min-opacity 0.12] [--up flip]');
   process.exit(args.length ? 0 : 1);
 }
 const input = args[0];
@@ -44,6 +52,31 @@ const restCount = Object.keys(s.rest).length;
 const inCount = s.count;
 console.log(`вход: ${input}`);
 console.log(`  сплатов ${s.count.toLocaleString('ru')}, ${MB(inBytes)} МБ, коэффициентов f_rest на сплат: ${restCount}${s.extra.length ? `, прочие поля: ${s.extra.join(' ')}` : ''}`);
+
+if (args.includes('--shoes')) {
+  try { shoes(); } catch (e) { console.error(`  НЕ ВЫШЛО: ${e.message}`); process.exit(1); }
+  process.exit(0);
+}
+
+function shoes() {
+  const number = (name, def) => { const v = Number(opt(name, def)); if (!Number.isFinite(v)) throw new Error(`--${name}: нужно число`); return v; };
+  const r = prepShoes(s, {
+    length: number('length', 0.3) || null, turn: number('turn', 0), minOpacity: number('min-opacity', 0.12), up: args.includes('--up') ? opt('up') : null,
+    note: (t) => console.warn(`  ВНИМАНИЕ: ${t}`),
+  });
+  for (const [what, text] of r.steps) console.log(`  ${what}: ${text}`);
+  console.log('удалено:');
+  for (const [what, n] of Object.entries(r.removed)) console.log(`  ${what}: ${n.toLocaleString('ru')}`);
+  if (restCount) console.log(`  f_rest: ${restCount} чисел на сплат выброшено`);
+  const lite = lighten(r.splats, number('lite', 14000));
+  const ply = writePly(`${out}.ply`, r.splats), spz = writeSpz(`${out}.spz`, r.splats), light = writeSpz(`${out}-lite.spz`, lite);
+  console.log('итог:');
+  console.log(`  сплатов: ${inCount.toLocaleString('ru')} → ${r.splats.count.toLocaleString('ru')}, в лёгкой версии ${lite.count.toLocaleString('ru')}`);
+  console.log(`  ${out}.ply: ${MB(inBytes)} МБ → ${MB(ply)} МБ`);
+  console.log(`  ${out}.spz: ${MB(spz)} МБ (в config.json — "url")`);
+  console.log(`  ${out}-lite.spz: ${MB(light)} МБ (в config.json — "preview")`);
+  console.log(`  (${((Date.now() - t0) / 1000).toFixed(1)} с)`);
+}
 
 // ---- 1. scale and up axis ----
 if (SCALE !== 1) {

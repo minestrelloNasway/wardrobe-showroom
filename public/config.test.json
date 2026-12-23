@@ -261,5 +261,69 @@
     "exposure": 1,
     "tint": "#ffffff",
     "followLight": 0.5
-  }
+  },
+  "shoes": [
+    {
+      "id": "t1",
+      "name": "Тест: коричневые",
+      "url": "scans/test/shoes-1.spz",
+      "preview": "scans/test/shoes-1-lite.spz",
+      "seasons": [
+        "winter",
+        "autumn"
+      ]
+    },
+    {
+      "id": "t2",
+      "name": "Тест: чёрные",
+      "url": "scans/test/shoes-2.spz",
+      "preview": "scans/test/shoes-2-lite.spz",
+      "seasons": [
+        "winter"
+      ]
+    },
+    {
+      "id": "t3",
+      "name": "Тест: белые",
+      "url": "scans/test/shoes-3.spz",
+      "preview": "scans/test/shoes-3-lite.spz",
+      "seasons": [
+        "winter",
+        "summer"
+      ]
+    },
+    {
+      "id": "t4",
+      "name": "Тест: только полный",
+      "url": "scans/test/shoes-1.ply",
+      "preview": null,
+      "seasons": [
+        "winter"
+      ]
+    },
+    {
+      "id": "t5",
+      "name": "Тест: файла нет",
+      "url": "scans/test/missing.spz",
+      "preview": "scans/test/missing-lite.spz",
+      "seasons": [
+        "winter"
+      ]
+    },
+    {
+      "id": "t6",
+      "name": "Тест: без скана",
+      "url": null,
+      "preview": null
+    },
+    {
+      "id": "t7",
+      "name": "Тест: вторая страница",
+      "url": null,
+      "preview": null,
+      "seasons": [
+        "зима"
+      ]
+    }
+  ]
 }
