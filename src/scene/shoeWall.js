@@ -190,7 +190,11 @@ export function addShoeWall({ M, wash, solid, skirts, m, slats }) {
       } }), x + k * half, y0 + h / 2, BACK + depth / 2, RY(-k * Math.PI / 2));
     }
     put(stone, piece(w, depth, 'calm', { nx: 4, ny: 8, light: (px, py) => { const z = BACK + depth / 2 - py; return [0.75 * edge(Math.abs(z - FRONT.z), 0.05) + 0.6 * edge(Math.abs(z - REAR.z), 0.05), 0.6]; } }), x, top, BACK + depth / 2, RX(Math.PI / 2));
-    put(stone, piece(w, depth, 'calm', { light: () => [0, 0.5] }), x, y0, BACK + depth / 2, RX(-Math.PI / 2));
+    // seen only while the shelf is out: lit by the same strips, darker towards the walls
+    put(stone, piece(w, depth, 'calm', { nx: 6, ny: 3, light: (px, py) => {
+      const z = BACK + depth / 2 - py;
+      return [nicheLight(px, h, z, n.set(0, 1, 0)), 0.62 * corner(half - Math.abs(px), z - BACK)];
+    } }), x, y0, BACK + depth / 2, RX(-Math.PI / 2));
   }
 
   // ---------- the recessed plinth and the light under the block ----------
