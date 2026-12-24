@@ -130,9 +130,17 @@ async function init() {
   const F = createFoliageMaterials();
   const config = await configP;
   app.config = config;
-  app.season = config.season; // only the current (summer) variant exists for now
+  // ?season=winter: to look at another season without touching config.json
+  app.season = SEASONS.includes(params.get('season')) ? params.get('season') : config.season;
+  // what only winter needs is fetched only in winter; spring and autumn look like summer for now
+  const winterModule = app.season === 'winter' ? import('./scene/winter.js') : null;
   const [park, built] = await Promise.all([buildPark(M, F), buildPlaces(M, config.places)]);
   scene.add(park.root, built.root);
+  if (winterModule) {
+    app.winter = (await winterModule).buildWinter(M);
+    scene.add(app.winter.root);
+    park.obstacles.push(...app.winter.obstacles);
+  }
   app.park = park;
   app.places = built.places;
   // the accent pools also fall on the floor around each rug

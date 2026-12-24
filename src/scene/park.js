@@ -323,14 +323,14 @@ export async function buildPark(M, F) {
  * Cushion moss filling the planter: a disc pushed up into soft mounds (higher in the middle,
  * tucked down at the stone edge), with a procedural moss texture.
  */
-function mossCushion(r, y, seed) {
+export function mossCushion(r, y, seed, around = 96, rings = 18) {
   const set = pbrSet('moss');
   const mat = addMacroVariation(new THREE.MeshStandardMaterial({
     name: 'moss', map: set.map, normalMap: set.normalMap, normalScale: new THREE.Vector2(1.2, 1.2),
     aoMap: set.arm, aoMapIntensity: 0.8, roughness: 0.95, color: new THREE.Color(1, 1, 1), envMapIntensity: 0.5,
   }), { scale: 2.5, amount: 0.12, desat: 0.05 });
   // a disc with many rings so the mounds have something to bend
-  const geo = new THREE.RingGeometry(0.001, r, 96, 18);
+  const geo = new THREE.RingGeometry(0.001, r, around, rings);
   geo.rotateX(-Math.PI / 2);
   const rng = mulberry32(seed);
   const bumps = Array.from({ length: 16 }, () => {

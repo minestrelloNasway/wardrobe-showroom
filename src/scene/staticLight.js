@@ -166,7 +166,7 @@ export class StaticLight {
       for (const m of [].concat(o.material)) {
         const layer = g.get(m);
         if (layer && o.receiveShadow) layer.meshes.push(o);
-        if (seen.has(m) || !m.isMeshStandardMaterial || m.transparent) continue;
+        if (seen.has(m) || !m.isMeshStandardMaterial || m.transparent || m.userData.ambientOnly) continue;
         seen.add(m);
         m.defines = { ...m.defines, STATIC_LIGHT: '' };
         if (layer) m.defines.STATIC_GROUND = '';
