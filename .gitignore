@@ -9,6 +9,12 @@ dist/
 *.ksplat
 public/scans/test/
 
+# the owner's own clothes: photos, their list and any screenshot showing them stay out of the repository for good
+/private/
+/public/wardrobe/
+items.json
+screenshots/private/
+
 # local secrets, just in case
 .env
 .env.*
