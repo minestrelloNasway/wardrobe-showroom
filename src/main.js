@@ -138,7 +138,7 @@ async function init() {
   const [park, built] = await Promise.all([buildPark(M, F), buildPlaces(M, config.places)]);
   scene.add(park.root, built.root);
   if (winterModule) {
-    app.winter = (await winterModule).buildWinter(M, park, atrium.dome);
+    app.winter = (await winterModule).buildWinter({ M, park, dome: atrium.dome, sun, upper, hemi });
     scene.add(app.winter.root);
     park.obstacles.push(...app.winter.obstacles);
   }
@@ -155,7 +155,7 @@ async function init() {
   app.shoes.setCollection(config.shoes, SEASONS.includes(params.get('shoes')) ? params.get('shoes') : seasonOf());
   app.assignment = loadAssignment(config);
   applyAssignment({ scans: false });
-  app.atmosphere = new Atmosphere({ scene, sun, hemi, post });
+  app.atmosphere = new Atmosphere({ scene, sun, hemi, post, winter });
   // the light of a hall that never moves, baked once (see staticLight.js)
   const light = new StaticLight({ renderer, scene, sun, upper });
   app.light = light;

@@ -106,13 +106,25 @@ export function accentLight(styleKey) {
   };
 }
 
+/**
+ * The same atmosphere on a winter day: an overcast sky gives less sun and more light from everywhere, all of it
+ * colder, and the haze loses its warmth. The hall stays as light as in summer; what is warm in it are its own lines.
+ */
+const WINTER_SUN = new THREE.Color(0.84, 0.97, 1.16), WINTER_HAZE = new THREE.Color(0xdbe3ea);
+const winterAtm = (a) => ({
+  ...a, sun: a.sun * 0.6, sunColor: a.sunColor.clone().multiply(WINTER_SUN), hemi: a.hemi * 1.3, env: a.env * 1.04,
+  fog: a.fog * 0.8, fogColor: a.fogColor.clone().lerp(WINTER_HAZE, 0.75),
+});
+
 /** Eases the hall's lighting between style atmospheres. */
 export class Atmosphere {
-  constructor({ scene, sun, hemi, post }) {
+  constructor({ scene, sun, hemi, post, winter = false }) {
     Object.assign(this, { scene, sun, hemi, post });
-    this.cur = cloneAtm(NEUTRAL_ATM);
-    this.from = cloneAtm(NEUTRAL_ATM);
-    this.to = cloneAtm(NEUTRAL_ATM);
+    this.season = winter ? winterAtm : (a) => a;
+    this.neutral = this.season(NEUTRAL_ATM);
+    this.cur = cloneAtm(this.neutral);
+    this.from = cloneAtm(this.neutral);
+    this.to = cloneAtm(this.neutral);
     this.t = 1;
     this.dur = 1;
     this.key = 'neutral';
@@ -124,7 +136,7 @@ export class Atmosphere {
     if (styleKey === this.key && this.t >= 1) return;
     this.key = styleKey;
     this.from = cloneAtm(this.cur);
-    this.to = cloneAtm(def.atm);
+    this.to = cloneAtm(this.season(def.atm));
     this.t = 0;
     this.dur = Math.max(0.05, duration);
   }
@@ -168,8 +180,9 @@ export class Atmosphere {
    * `level` is the sun's intensity ratio, `color` its colour ratio per channel. Writes into `out`.
    */
   lightRatio(out = { level: 1, color: new THREE.Color() }) {
-    out.level = this.cur.sun / NEUTRAL_ATM.sun;
-    out.color.copy(this.cur.sunColor).multiply(NEUTRAL_SUN_INV);
+    const n = this.neutral.sunColor, c = this.cur.sunColor;
+    out.level = this.cur.sun / this.neutral.sun;
+    out.color.setRGB(c.r / n.r, c.g / n.g, c.b / n.b);
     return out;
   }
 }

@@ -309,7 +309,7 @@ export class StaticLight {
       if (!mat.isMeshStandardMaterial || mat.transparent) return;
       const leaf = mat.alphaTest > 0 ? 0.3 : 1; // a leaf card is mostly holes, and light gets through
       const pos = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : pos.count;
-      const copies = o.isInstancedMesh ? o.count : 1;
+      const copies = o.isInstancedMesh ? o.userData.all ?? o.count : 1; // (the fir draws only part of its sprays from afar)
       for (let q = 0; q < copies; q++) {
         M.copy(o.matrixWorld);
         if (o.isInstancedMesh) { o.getMatrixAt(q, I); M.multiply(I); }

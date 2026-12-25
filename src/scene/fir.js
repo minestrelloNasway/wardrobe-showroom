@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { loadTexture } from '../core/assets.js';
 import { ambientOnly, dissolveNear } from './ambientOnly.js';
 import { mulberry32 } from './trees.js';
-import { WARM } from './skirts.js';
 
 /**
  * The winter fir, grown in code: a trunk, branches in a golden-angle spiral, and flat sprays of needles
@@ -184,13 +183,13 @@ function needleMaterial(map, axis) {
 
 /** Lamps as round discs turned to the eye, never thinner than a pixel or so, or they would sparkle as one walks. */
 function lampMaterial(uniforms) {
-  const m = new THREE.MeshStandardMaterial({ name: 'lamps', color: 0x000000, emissive: new THREE.Color(...WARM), emissiveIntensity: 4.2 });
+  const m = new THREE.MeshStandardMaterial({ name: 'lamps', color: 0x000000, emissive: new THREE.Color(1.0, 0.47, 0.16), emissiveIntensity: 5 });
   return ambientOnly(m, 'lamps', {
     uniforms, attributes: 'uniform float uPixel;', pars: 'varying vec2 vDisc; varying float vDim;',
     project: `
       vec4 mvPosition = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
       float lampR = length(instanceMatrix[0].xyz), least = 1.05 * uPixel * -mvPosition.z / projectionMatrix[1][1];
-      vDisc = position.xy; vDim = clamp(pow(lampR / max(least, 1e-5), 1.3), 0.3, 1.0);
+      vDisc = position.xy; vDim = clamp(pow(lampR / max(least, 1e-5), 1.3), 0.4, 1.0);
       mvPosition.xy += position.xy * max(lampR, least);
       mvPosition.z += 0.018; // off the needles it sits on
       gl_Position = projectionMatrix * mvPosition;`,
@@ -242,7 +241,7 @@ export function buildFir(M, at, options) {
     mesh.position.copy(centre);
     // the instances run from the outline inwards. On the far side of the trunk the inner ones are covered, from afar a
     // few of them everywhere: they drop out one by one as one walks away or round, from the inside, where nobody sees it
-    const all = own.length, dir = new THREE.Vector2(Math.sin(mid), Math.cos(mid)), eye = new THREE.Vector2();
+    const all = mesh.userData.all = own.length, dir = new THREE.Vector2(Math.sin(mid), Math.cos(mid)), eye = new THREE.Vector2();
     mesh.onBeforeRender = (_r, _s, camera) => {
       eye.set(camera.matrixWorld.elements[12] - at.x, camera.matrixWorld.elements[14] - at.z);
       const d = eye.length(), facing = eye.dot(dir) / Math.max(d, 0.01);
