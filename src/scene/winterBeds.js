@@ -13,7 +13,7 @@ import { mulberry32 } from './trees.js';
 export function dressBeds(M, beds) {
   const rng = mulberry32(205), root = new THREE.Group(), UP = new THREE.Vector3(0, 1, 0);
   root.name = 'winter-beds';
-  const sprays = [], twigs = [];
+  const sprays = [], twigs = [], from = []; // from: where each bed's own begin
 
   const spray = (at, dir, len, roll) => {
     const x = dir.clone().normalize(), z = new THREE.Vector3().crossVectors(x, UP).normalize();
@@ -40,6 +40,7 @@ export function dressBeds(M, beds) {
   };
 
   for (const bed of beds) {
+    from.push([sprays.length, twigs.length]);
     const n = bed.inner.length, mid = new THREE.Vector2(bed.x, bed.z);
     let since = rng() * 0.3;
     for (let i = 0; i < n; i++) {
@@ -83,15 +84,18 @@ export function dressBeds(M, beds) {
       { float away = -(modelViewMatrix * instanceMatrix * vec4(0.0, 0.5, 0.0, 1.0)).z;
         transformed.xz *= max(1.0, 0.6 * uPixel * away / projectionMatrix[1][1] / length(instanceMatrix[0].xyz)); }`);
   });
-  const needles = instanced(sprayGeometry(), fir, sprays);
-  const row = new THREE.InstancedBufferAttribute(new Float32Array(sprays.map(() => (rng() < 0.5 ? 0 : 0.5))), 1);
-  needles.geometry.setAttribute('aRow', row);
   patchShader(fir, 'row', (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aRow;').replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv.y -= aRow;');
   });
-  const bare = instanced(new THREE.CylinderGeometry(0.72, 1, 1, 5, 1, true).translate(0, 0.5, 0), wood, twigs);
-  const size = new THREE.Vector2();
-  bare.onBeforeRender = (renderer) => { const t = renderer.getRenderTarget(); uniforms.uPixel.value = 2 / (t ? t.height : renderer.getDrawingBufferSize(size).y); };
-  root.add(needles, bare);
+  const stick = new THREE.CylinderGeometry(0.72, 1, 1, 3, 1, true).translate(0, 0.5, 0); // three sides: they are a pixel or two across
+  const size = new THREE.Vector2(), measure = (renderer) => { const t = renderer.getRenderTarget(); uniforms.uPixel.value = 2 / (t ? t.height : renderer.getDrawingBufferSize(size).y); };
+  // a mesh for every bed, so that the beds behind one's back are not drawn
+  from.forEach(([s0, t0], k) => {
+    const [s1, t1] = from[k + 1] ?? [sprays.length, twigs.length], g = sprayGeometry();
+    g.setAttribute('aRow', new THREE.InstancedBufferAttribute(Float32Array.from({ length: s1 - s0 }, () => (rng() < 0.5 ? 0 : 0.5)), 1));
+    const bare = instanced(stick, wood, twigs.slice(t0, t1));
+    bare.onBeforeRender = measure;
+    root.add(instanced(g, fir, sprays.slice(s0, s1)), bare);
+  });
   return root;
 }

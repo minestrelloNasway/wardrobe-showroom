@@ -1,6 +1,6 @@
 {
   "title": "Гардероб",
-  "season": "summer",
+  "season": "winter",
   "places": [
     {"angle": 50, "distance": 10.8, "facing": 296, "look": "look-1"},
     {"angle": 62, "distance": 7.8, "facing": 290, "look": "look-2"},
