@@ -44,32 +44,32 @@ function wood(pts, r0, r1, c) {
   }
 }
 
-// linear colours: a deep natural green, a little lighter and yellower on this year's tips, the pale underside seldom
-const DEEP = [0.013, 0.034, 0.017], GREEN = [0.036, 0.086, 0.036], YOUNG = [0.080, 0.146, 0.052], UNDER = [0.088, 0.132, 0.106];
+// linear colours: a deep cold green, only a shade lighter on this year's tips, the pale underside seldom
+const DEEP = [0.010, 0.030, 0.019], GREEN = [0.025, 0.066, 0.035], YOUNG = [0.034, 0.084, 0.046], UNDER = [0.066, 0.108, 0.094];
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 
 /** Needles along a twig: `layer` 0 lies below it (dark, long, spread wide), 1 on top (lighter, combed forward). */
 function clothe(pts, layer, young, size) {
   let total = 0; const cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  const step = (layer ? 8 : 6.5) * SS;
+  const step = (layer ? 5.6 : 4.6) * SS;
   for (let s = 0; s <= total; s += step) {
     let i = 1; while (i < pts.length - 1 && cum[i] < s) i++;
     const t = clamp((s - cum[i - 1]) / (cum[i] - cum[i - 1])), a = pts[i - 1], b = pts[i];
     const x = lerp(a[0], b[0], t), y = lerp(a[1], b[1], t), dir = Math.atan2(b[1] - a[1], b[0] - a[0]), at = s / total;
     for (const side of [-1, 1]) {
       const open = (layer ? 0.3 + rnd() * 0.45 : 0.72 + rnd() * 0.4) * lerp(1, 0.6, at ** 4);
-      const len = (layer ? 27 + rnd() * 10 : 35 + rnd() * 10) * SS * size * (0.74 + 0.26 * Math.sin(Math.PI * Math.min(1, at * 0.95 + 0.15)));
+      const len = (layer ? 17 + rnd() * 8 : 22 + rnd() * 9) * SS * size * (0.74 + 0.26 * Math.sin(Math.PI * Math.min(1, at * 0.95 + 0.15)));
       const tone = rnd() * 0.45 + young * at * 0.75;
       let c = layer ? mix(GREEN, YOUNG, clamp(tone)) : mix(DEEP, GREEN, clamp(tone * 1.15));
       if (rnd() < 0.05) c = mix(c, UNDER, 0.6);
       const k = 0.78 + rnd() * 0.44;
-      needle(x + (rnd() - 0.5) * 3 * SS, y + (rnd() - 0.5) * 3 * SS, dir + side * open, len, (layer ? 5 : 5.4) * SS, c.map((v) => v * k), side * -0.1);
+      needle(x + (rnd() - 0.5) * 3 * SS, y + (rnd() - 0.5) * 3 * SS, dir + side * open, len, (layer ? 3.7 : 4) * SS, c.map((v) => v * k), side * -0.1);
     }
   }
   // the bud end: a small pointed tuft closing the twig
   const [ex, ey] = pts.at(-1), [px, py] = pts.at(-2), dir = Math.atan2(ey - py, ex - px);
-  if (layer) for (const k of [-3, 3, -2, 2, -1, 1, 0]) needle(ex, ey, dir + k * 0.12, (34 - Math.abs(k) * 5 + rnd() * 5) * SS * size, 4.8 * SS, mix(GREEN, YOUNG, 0.25 + young * 0.7), 0);
+  if (layer) for (const k of [-3, 3, -2, 2, -1, 1, 0]) needle(ex, ey, dir + k * 0.12, (24 - Math.abs(k) * 3.5 + rnd() * 4) * SS * size, 3.6 * SS, mix(GREEN, YOUNG, 0.25 + young * 0.7), 0);
 }
 
 /** The shade a twig throws on those below it. */
@@ -94,28 +94,28 @@ function spray(row, variant) {
   const y0 = (row * 512 + 256) * SS, x0 = 6 * SS, x1 = 944 * SS, bow = (variant ? -1 : 1) * 16 * SS;
   const yAt = (x) => y0 + bow * Math.sin(((x - x0) / (x1 - x0)) * Math.PI * 1.1);
   const main = Array.from({ length: 24 }, (_, i) => { const x = lerp(x0, x1, i / 23); return [x, yAt(x)]; });
-  const twigs = [], n = 8;
+  const twigs = [], n = 12;
   for (let k = 0; k < n; k++) for (const side of [-1, 1]) {
     const t = 0.04 + ((k + (side > 0 ? 0.5 : 0) + (rnd() - 0.5) * 0.3) / n) * 0.88;
     // the outline: full from the start, narrowing to the tip; no two twigs alike, so it does not read as a leaf's edge
-    const reach = Math.min(1, 0.62 + t * 2.0) * (1 - t) ** 0.68 * (0.7 + rnd() * 0.36) * 236 * SS;
-    if (reach < 24 * SS) continue;
-    const x = lerp(x0, x1, t), a0 = side * (0.78 + rnd() * 0.22), len = reach / Math.sin(0.78), pts = [[x, yAt(x)]];
+    const reach = Math.min(1, 0.62 + t * 2.0) * (1 - t) ** 0.68 * (0.5 + rnd() * 0.55) * 196 * SS;
+    if (reach < 18 * SS) continue;
+    const x = lerp(x0, x1, t), a0 = side * (0.62 + rnd() * 0.34), len = reach / Math.sin(0.72), pts = [[x, yAt(x)]];
     let a = a0;
     for (let s = 0; s < 8; s++) { a -= side * 0.04; const p = pts.at(-1); pts.push([p[0] + Math.cos(a) * len / 8, p[1] + Math.sin(a) * len / 8]); }
     twigs.push(pts);
     // the long ones fork once more
-    if (len > 190 * SS) {
-      const s2 = rnd() < 0.5 ? -1 : 1, j = 3 + Math.floor(rnd() * 2), p = pts[j], b = a0 + s2 * 0.7, l2 = len * (0.34 + rnd() * 0.12);
+    if (len > 120 * SS) {
+      const s2 = rnd() < 0.5 ? -1 : 1, j = 3 + Math.floor(rnd() * 2), p = pts[j], b = a0 + s2 * (0.5 + rnd() * 0.25), l2 = len * (0.34 + rnd() * 0.12);
       twigs.push([0, 1, 2, 3].map((q) => [p[0] + Math.cos(b) * l2 * q / 3, p[1] + Math.sin(b) * l2 * q / 3]));
     }
   }
   const TWIG = [0.085, 0.052, 0.028];
   // from the tip down to the foot, each twig over the next: whole, with its shade under it
   twigs.reverse();
-  for (const pts of twigs) { shade(pts, 52 * SS, 0.5); clothe(pts, 0, 0.6, 0.95); wood(pts, 3.4 * SS, 1.7 * SS, TWIG); clothe(pts, 1, 1, 0.95); }
-  shade(main, 60 * SS, 0.55);
-  clothe(main, 0, 0.35, 1); wood(main, 5 * SS, 2.2 * SS, TWIG); clothe(main, 1, 0.7, 1);
+  for (const pts of twigs) { shade(pts, 34 * SS, 0.34); clothe(pts, 0, 0.6, 0.95); wood(pts, 2.6 * SS, 1.4 * SS, TWIG); clothe(pts, 1, 1, 0.95); }
+  shade(main, 40 * SS, 0.45);
+  clothe(main, 0, 0.35, 1); wood(main, 4 * SS, 1.8 * SS, TWIG); clothe(main, 1, 0.7, 1);
 }
 spray(0, 0);
 spray(1, 1);

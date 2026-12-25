@@ -85,7 +85,8 @@ export function generateFir({ seed = 1, height = 4.3, clear = 0.42, radius = 1.2
 
   const depth = (p) => (1 - Math.hypot(p.x, p.z) / Math.max(reachAt(p.y, shape), 0.12)) * smooth(0, 0.7, height - p.y); // 0 at the outline, 1 at the trunk
   // the outer ones first: what they cover need not be shaded
-  sprays.sort((a, b) => depth(a.at.clone().addScaledVector(a.x, a.len * 0.6)) - depth(b.at.clone().addScaledVector(b.x, b.len * 0.6)));
+  const byDepth = (a, b) => depth(a.at.clone().addScaledVector(a.x, a.len * 0.6)) - depth(b.at.clone().addScaledVector(b.x, b.len * 0.6));
+  sprays.sort(byDepth);
 
   // ---------- lamps: evenly over the crown, on the sprays themselves, a few deeper in ----------
   const lit = [];
@@ -98,13 +99,30 @@ export function generateFir({ seed = 1, height = 4.3, clear = 0.42, radius = 1.2
     lit.push(p);
   }
 
+  for (const s of sprays) { s.row = rng() < 0.5 ? 0 : 1; s.tone = 0.88 + rng() * 0.24; }
+
+  // what fills the gaps between the branches, on a dice of its own (the lamps and the ornaments keep their places):
+  // a second shell closer to the trunk, and more twigs low down, where the branches lie far apart
+  const within = mulberry32(seed + 77), first = sprays.length;
+  for (let i = 0; i < 260; i++) {
+    const t = ((i + 0.5) / 260) ** 0.85, y = clear + 0.3 + (height - 1.2 - clear) * t, a = i * golden * 1.31, out = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+    const d = out.clone().setY(-0.5 + within() * 1.3).addScaledVector(new THREE.Vector3(out.z, 0, -out.x), (within() - 0.5) * 2.2);
+    spray(out.clone().multiplyScalar(reachAt(y, shape) * 0.52).setY(y), d, (within() - 0.5) * 2.4, 0.27 + within() * 0.12);
+  }
+  for (let i = 0; i < 150; i++) {
+    const y = clear + 0.12 + 1.15 * within() ** 1.2, a = i * golden, out = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
+    const d = out.clone().setY(-0.35 + within() * 0.55).addScaledVector(new THREE.Vector3(out.z, 0, -out.x), (within() - 0.5) * 1.5);
+    spray(out.clone().multiplyScalar(reachAt(y, shape) * (0.28 + within() * 0.4)).setY(y), d, (within() - 0.5) * 1.2, 0.32 + within() * 0.1);
+  }
+  for (const s of sprays.slice(first)) { s.row = within() < 0.5 ? 0 : 1; s.tone = 0.84 + within() * 0.24; }
+  sprays.sort(byDepth);
+
   // ---------- what light finds each spray: shade inside the crown, warmth from the lamps by it ----------
   const warmth = (p) => { let w = 0; for (const q of lit) { const d2 = q.distanceToSquared(p); if (d2 < 0.1) w += 1 / (1 + d2 / 0.004) ** 2; } return Math.min(w, 1.3); };
-  const open = (p) => (1 - 0.66 * smooth(0.04, 0.75, depth(p))) * (0.78 + 0.22 * smooth(0.2, 1.4, p.y));
+  const open = (p) => (1 - 0.56 * smooth(0.04, 0.75, depth(p))) * (0.78 + 0.22 * smooth(0.2, 1.4, p.y));
   for (const s of sprays) {
     const p = [0.1, 0.55, 0.95].map((u) => s.at.clone().addScaledVector(s.x, s.len * u));
     s.warm = p.map(warmth); s.open = [open(p[0]), open(p[2])];
-    s.row = rng() < 0.5 ? 0 : 1; s.tone = 0.88 + rng() * 0.24;
   }
 
   // ---------- a few ornaments, under the tips, larger below ----------
@@ -121,7 +139,7 @@ export function generateFir({ seed = 1, height = 4.3, clear = 0.42, radius = 1.2
 
 /** The outline of a spray as a bent strip, cut close to the needles: an empty corner is still a pixel to shade. */
 function sprayGeometry() {
-  const rows = [[0, 0.05], [0.16, 0.2], [0.44, 0.225], [0.78, 0.13], [0.975, 0.036]];
+  const rows = [[0, 0.04], [0.1, 0.15], [0.3, 0.19], [0.56, 0.17], [0.965, 0.03]];
   const pos = [], uv = [], nor = [], idx = [];
   rows.forEach(([u, half], j) => {
     for (const v of [-1, 0, 1]) {
@@ -142,8 +160,7 @@ function sprayGeometry() {
 }
 
 /** The needles: ambient light per vertex, the shade and the lamps' warmth from the instance, the colour from the atlas. */
-function needleMaterial(axis) {
-  const map = loadTexture('assets/tex/fir_diff.webp', { srgb: true, wrap: THREE.ClampToEdgeWrapping, aniso: false }); // many layers deep: one plain lookup each
+function needleMaterial(map, axis) {
   const m = new THREE.MeshStandardMaterial({ name: 'fir', map, alphaTest: 0.5, side: THREE.DoubleSide });
   return ambientOnly(m, 'fir', {
     uniforms: { uAxis: { value: axis } },
@@ -157,7 +174,7 @@ function needleMaterial(axis) {
       worldN = normalize(mix(dot(worldN, o) < 0.0 ? -worldN : worldN, o, 0.55));`,
     alphaFill: { from: 3.4, gain: 0.3 },
     glow: `reflectedLight.indirectDiffuse *= vOpen * 1.3;
-      totalEmissiveRadiance += (diffuseColor.rgb + 0.012) * vec3(${WARM.map((v) => v.toFixed(3)).join()}) * vWarm * 3.0;`,
+      totalEmissiveRadiance += (diffuseColor.rgb + 0.008) * vec3(1.0, 0.66, 0.42) * vWarm * 1.35; // paler than the lamps, or the green by them turns lime`,
   });
 }
 
@@ -207,7 +224,8 @@ export function buildFir(M, at, options) {
 
   // eight slices round the trunk, each a mesh of its own: three.js draws the nearest first, so the far side
   // of the crown is mostly hidden before it is shaded
-  const leaf = sprayGeometry(), needle = needleMaterial(new THREE.Vector2(at.x, at.z)), SLICES = 8, needles = [];
+  const leaf = sprayGeometry(), map = loadTexture('assets/tex/fir_diff.webp', { srgb: true, wrap: THREE.MirroredRepeatWrapping, aniso: false }), // many layers deep: one plain lookup each
+    needle = needleMaterial(map, new THREE.Vector2(at.x, at.z)), SLICES = 8, needles = [];
   for (let k = 0; k < SLICES; k++) {
     const mid = (k / SLICES) * Math.PI * 2, centre = new THREE.Vector3(Math.sin(mid) * 0.7, height * 0.4, Math.cos(mid) * 0.7);
     const own = fir.sprays.filter((s) => { const p = s.at.clone().addScaledVector(s.x, s.len * 0.5); return (Math.round((Math.atan2(p.x, p.z) / (Math.PI * 2)) * SLICES) + SLICES) % SLICES === k; });
@@ -236,7 +254,12 @@ export function buildFir(M, at, options) {
   const profile = [];
   for (let i = 0; i <= 14; i++) { const y = 0.8 + ((height - 1.2) * i) / 14; profile.push(new THREE.Vector2(Math.max(0.02, reachAt(y, fir.shape) * 0.46 * (i % 2 ? 1 : 0.8)), y)); }
   profile.unshift(new THREE.Vector2(0.02, 0.84));
-  const core = new THREE.Mesh(new THREE.LatheGeometry(profile, 14), ambientOnly(new THREE.MeshStandardMaterial({ name: 'fir-inside', color: new THREE.Color(0.017, 0.031, 0.014) }), 'inside'));
+  const inside = new THREE.LatheGeometry(profile, 14);
+  { const uv = inside.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * 9, uv.getX(i) * 11); } // the sprays' own picture, pointing up and down it
+  const core = new THREE.Mesh(inside, ambientOnly(new THREE.MeshStandardMaterial({ name: 'fir-inside', map, color: new THREE.Color(1.5, 1.5, 1.5) }), 'inside', {
+    // between the painted twigs only deeper shade
+    albedo: 'diffuseColor.rgb = mix(vec3(0.012, 0.027, 0.017), diffuseColor.rgb, smoothstep(0.1, 0.9, sampledDiffuseColor.a));',
+  }));
   core.castShadow = core.receiveShadow = true;
 
   const uniforms = { uPixel: { value: 1 / 1000 } };
