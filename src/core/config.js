@@ -111,12 +111,12 @@ function normalizeShoes(raw) {
 
 /**
  * The wardrobe in the vitrine beside the shoe wall: { list, rail }. `list`: a wardrobe.json made by tools/prep-wardrobe.mjs
- * (null: the vitrine just stays shut); `rail`: what hangs there, left to right, by id; an entry may be a list of pieces that take turns.
+ * (null: the vitrine just stays shut); `rail`: what hangs there, left to right, by id.
  */
 function normalizeWardrobe(raw) {
   const list = scanUrl(raw?.list, 'wardrobe');
   if (!list) return null;
-  const rail = Array.isArray(raw.rail) && raw.rail.length ? raw.rail.map((s) => [].concat(s).map(String)) : null;
+  const rail = Array.isArray(raw.rail) && raw.rail.length ? raw.rail.map(String) : null;
   return { list, rail };
 }
 

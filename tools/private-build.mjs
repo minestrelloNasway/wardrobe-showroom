@@ -12,7 +12,10 @@ if (!out || !path.relative(root, out).startsWith('..')) { console.error('node to
 execFileSync('npx', ['vite', 'build', '--outDir', out, '--emptyOutDir'], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
 const ready = path.join(root, 'private/ready'), overlay = path.join(root, 'private/config.overlay.json');
 if (!fs.existsSync(ready) || !fs.existsSync(overlay)) { console.log('private/ нет: собрана обычная версия, шкаф закрыт'); process.exit(0); }
-fs.cpSync(ready, path.join(out, 'wardrobe'), { recursive: true });
 const file = path.join(out, 'config.json'), config = JSON.parse(fs.readFileSync(file, 'utf8')), over = JSON.parse(fs.readFileSync(overlay, 'utf8'));
 fs.writeFileSync(file, JSON.stringify({ ...config, ...over }, null, 2));
+// only what hangs on the rail; the other prepared photos stay at home
+const { items } = JSON.parse(fs.readFileSync(path.join(ready, 'wardrobe.json'), 'utf8')), rail = over.wardrobe?.rail ?? items.map((i) => i.id);
+fs.mkdirSync(path.join(out, 'wardrobe'), { recursive: true });
+for (const name of ['wardrobe.json', ...items.filter((i) => rail.includes(i.id)).map((i) => i.photo)]) fs.copyFileSync(path.join(ready, name), path.join(out, 'wardrobe', name));
 console.log(`закрытая копия с фото: ${out}`);

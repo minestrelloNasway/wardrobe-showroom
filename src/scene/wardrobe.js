@@ -264,7 +264,7 @@ export async function buildWardrobe({ M, spec, front }) {
   const r = await fetch(assetUrl(spec.list));
   if (!r.ok) throw new Error(`${spec.list}: ${r.status}`);
   const { items } = await r.json(), base = spec.list.replace(/[^/]*$/, '');
-  const byId = new Map(items.map((i) => [i.id, i])), rail = (spec.rail ?? items.map((i) => [i.id])).map((s) => byId.get([].concat(s)[0])).filter(Boolean);
+  const byId = new Map(items.map((i) => [i.id, i])), rail = (spec.rail ?? items.map((i) => i.id)).map((id) => byId.get(id)).filter(Boolean);
   if (!rail.length) throw new Error('в списке нет вещей для штанги');
   const maps = await Promise.all(rail.map((i) => picture(assetUrl(base + i.photo))));
 
