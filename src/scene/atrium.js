@@ -5,6 +5,7 @@ import { HALL } from './layout.js';
 import { UPPER_LAYER } from './lighting.js';
 import { Skirts } from './skirts.js';
 import { addShoeWall, withBakedLight } from './shoeWall.js';
+import { CABINET, cabinetFront } from './cabinet.js';
 
 /**
  * A compact rotunda atrium: travertine floor, 16 wall bays (piers with vertical light lines,
@@ -57,6 +58,7 @@ export function buildAtrium(M) {
   const pierW = 0.62;
   const openW = chord - pierW;
   let shoeBay = null; // the shoe wall's frame
+  let cabinet = null; // the vitrine that opens: its frame and moving parts
 
   for (let i = 0; i < BAYS; i++) {
     const ang = (i / BAYS) * Math.PI * 2;
@@ -109,8 +111,9 @@ export function buildAtrium(M) {
       continue;
     }
 
-    // full-height lime-plaster panel behind
-    solid.add(plasterWall, L(box(chord - pierW, WALL_H, 0.2, 3.0), 0, WALL_H / 2, -0.1));
+    // full-height lime-plaster panel behind (the cabinet's is a piece of its own: it goes while the doors are open)
+    if (i === CABINET.BAY) cabinet = cabinetFront({ M, m, plasterWall, wall: [chord - pierW, WALL_H] });
+    else solid.add(plasterWall, L(box(chord - pierW, WALL_H, 0.2, 3.0), 0, WALL_H / 2, -0.1));
     // soft contact shading along the foot of the bay, running out round the piers
     skirts.strip(m, -chord / 2 - 0.25, chord / 2 + 0.25, type === 'store' ? 0.14 : 0.05, { alpha: 0.2 });
 
@@ -122,13 +125,15 @@ export function buildAtrium(M) {
       const gw = openW - 0.7, gh = 3.6, y0 = 0.25;
       // bronze vitrine frame and reeded glass glowing from within
       const k = 0.75 + 0.25 * Math.abs(Math.sin(i * 12.9898) % 1);
-      solid.add(M.reeded, setColor(L(new THREE.PlaneGeometry(gw, gh), 0, y0 + gh / 2, 0.05), k, (i * 0.137) % 1, 1));
+      const glow = [k, (i * 0.137) % 1, 1];
+      if (i === CABINET.BAY) cabinet.doors({ gw, gh, y0, glow });
+      else solid.add(M.reeded, setColor(L(new THREE.PlaneGeometry(gw, gh), 0, y0 + gh / 2, 0.05), ...glow));
       solid.add(M.darkBronze, L(box(gw + 0.16, 0.08, 0.14), 0, y0 + gh + 0.04, 0.07));
       solid.add(M.darkBronze, L(box(gw + 0.16, 0.08, 0.14), 0, y0 - 0.04, 0.07));
       solid.add(M.darkBronze, L(box(0.08, gh, 0.14), -gw / 2 - 0.04, y0 + gh / 2, 0.07));
       solid.add(M.darkBronze, L(box(0.08, gh, 0.14), gw / 2 + 0.04, y0 + gh / 2, 0.07));
       // mullions
-      for (const fx of [-gw / 6, gw / 6]) solid.add(M.darkBronze, L(box(0.035, gh, 0.08), fx, y0 + gh / 2, 0.07));
+      if (i !== CABINET.BAY) for (const fx of [-gw / 6, gw / 6]) solid.add(M.darkBronze, L(box(0.035, gh, 0.08), fx, y0 + gh / 2, 0.07));
       // thin light line on the sill
       lights.add(M.neonSoft, L(box(gw, 0.015, 0.02), 0, y0 + 0.012, 0.14));
     } else if (type === 'oak') {
@@ -198,8 +203,8 @@ export function buildAtrium(M) {
   const upperGroup = upper.build({ name: 'atrium-upper' });
   upperGroup.add(dome.userData.cap);
   upperGroup.traverse((o) => o.layers.set(UPPER_LAYER)); // not in the sun's sharp shadow map, only in the soft one
-  root.add(solidGroup, lightGroup, upperGroup, dome, skirts.build());
-  return { root, dome, domeBase, shoeBay, materials: { wallMat, floorMat } };
+  root.add(solidGroup, lightGroup, upperGroup, dome, skirts.build(), cabinet.root);
+  return { root, dome, domeBase, shoeBay, cabinet, materials: { wallMat, floorMat } };
 }
 
 const DAY = [1.0, 0.93, 0.83]; // linear: the daylight round the corner

@@ -34,5 +34,6 @@
     {"id": "pair-8", "name": "Пара 8", "url": null, "preview": null, "seasons": ["summer"]},
     {"id": "pair-9", "name": "Пара 9", "url": null, "preview": null, "seasons": ["summer"]}
   ],
+  "wardrobe": { "list": null, "rail": null },
   "scans": { "maxLoaded": 3, "loadRadius": 11, "unloadRadius": 14, "exposure": 1, "tint": "#ffffff", "followLight": 0.5 }
 }

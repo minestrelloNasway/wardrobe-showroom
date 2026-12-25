@@ -3,7 +3,7 @@ import { DEFAULT_PLACES, MAX_PLACES, resolvePlace } from '../scene/layout.js';
 import { resolveStyle } from '../scene/styles.js';
 
 /**
- * config.json -> { title, season, places[], looks[], shoes[] }.
+ * config.json -> { title, season, places[], looks[], shoes[], wardrobe }.
  *
  * places: where figures stand in the hall (at most MAX_PLACES); each may name the look it shows.
  * looks:  the whole collection; any look can be put on any place from the «Коллекция» panel.
@@ -77,7 +77,7 @@ export function normalizeConfig(raw) {
     followLight: num(sc.followLight, 0.5, 0, 1), // how much scans follow the hall's light (0 = as shot)
   };
 
-  const cfg = { title: raw.title || 'Гардероб', season, places, looks, shoes: normalizeShoes(raw.shoes), scans };
+  const cfg = { title: raw.title || 'Гардероб', season, places, looks, shoes: normalizeShoes(raw.shoes), scans, wardrobe: normalizeWardrobe(raw.wardrobe) };
   cfg.defaultAssignment = defaultAssignment(cfg);
   return cfg;
 }
@@ -107,6 +107,17 @@ function normalizeShoes(raw) {
       exposure: num(p.exposure, 1, 0.1, 4), tint: colour(p.tint),
     };
   });
+}
+
+/**
+ * The wardrobe in the vitrine beside the shoe wall: { list, rail }. `list`: a wardrobe.json made by tools/prep-wardrobe.mjs
+ * (null: the vitrine just stays shut); `rail`: what hangs there, left to right, by id; an entry may be a list of pieces that take turns.
+ */
+function normalizeWardrobe(raw) {
+  const list = scanUrl(raw?.list, 'wardrobe');
+  if (!list) return null;
+  const rail = Array.isArray(raw.rail) && raw.rail.length ? raw.rail.map((s) => [].concat(s).map(String)) : null;
+  return { list, rail };
 }
 
 /** Place index -> look id (or null). Explicit config entries first, then free looks in order. */

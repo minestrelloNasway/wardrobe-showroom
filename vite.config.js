@@ -21,6 +21,8 @@ function keepScansOutOfBuild() {
         }
       };
       walk(outDir);
+      // the wardrobe's photos as well, should they ever lie in public/ (tools/private-build.mjs adds them to a private copy only)
+      if (fs.existsSync(path.join(outDir, 'wardrobe'))) { fs.rmSync(path.join(outDir, 'wardrobe'), { recursive: true }); dropped.push('wardrobe/'); }
       const test = path.join(outDir, 'scans', 'test');
       if (fs.existsSync(test) && fs.readdirSync(test).length === 0) fs.rmdirSync(test);
       if (dropped.length) console.log(`\nkeep-scans-out-of-build: left out ${dropped.length} file(s): ${dropped.join(', ')}`);

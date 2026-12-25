@@ -28,6 +28,7 @@ import { Atmosphere, STYLES } from './scene/styles.js';
 import { ScanManager } from './scene/splats.js';
 import { ShoeWall, seasonOf } from './scene/shoes.js';
 import { WALL, keepOffShoeWall } from './scene/shoeWall.js';
+import { Cabinet } from './scene/cabinet.js';
 import { PerfHud, onTripleTap } from './core/hud.js';
 import { seatInReach, seatPose } from './scene/seats.js';
 import { HALL, PLANTER, SHOE_WALL, groundAt, deckOutline, pointInPolygon, closestOnPolygon } from './scene/layout.js';
@@ -142,6 +143,7 @@ async function init() {
     scene.add(app.winter.root);
     park.obstacles.push(...app.winter.obstacles);
   }
+  app.cabinet = new Cabinet({ front: atrium.cabinet, M, spec: config.wardrobe, prepare: readyToDraw });
   app.park = park;
   app.places = built.places;
   // the accent pools also fall on the floor around each rug
@@ -212,6 +214,16 @@ async function init() {
   if (params.get('spot')) spotUniforms.uSpotCol.value.forEach((c) => c.multiplyScalar(Number(params.get('spot'))));
   start();
   applyAssignment(); // now with the scans (Spark loads only if a placed look has one)
+}
+
+/** Something made after the start: its shaders and pictures are readied a little at a time, before it is first seen. */
+async function readyToDraw({ root, maps = [] }) {
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(post.composer.inputBuffer); // as compileScene does
+  const built = renderer.compileAsync(root, camera, scene);
+  renderer.setRenderTarget(prev);
+  await built;
+  for (const t of maps) { renderer.initTexture(t); await new Promise((r) => setTimeout(r, 60)); }
 }
 
 // ------------------------------------------------------------------ looks on places
@@ -300,7 +312,7 @@ function setupRig() {
   // iPhone «Уменьшение движения»: camera moves become cuts behind the veil (followed live if it changes)
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const followMotion = () => {
-    const calm = rig.reduceMotion = app.shoes.calm = reduceMotion.matches || params.has('reducemotion');
+    const calm = rig.reduceMotion = app.shoes.calm = app.cabinet.calm = reduceMotion.matches || params.has('reducemotion');
     if (app.winter) app.winter.snowfall.visible = !calm;
   };
   reduceMotion.addEventListener?.('change', followMotion);
@@ -726,10 +738,10 @@ function updateSeasons() {
 
 /**
  * The one button: «Осмотреть» when a look is close and in front; «Назад» while looking at one;
- * «Сесть» after standing still by a bed's oak rim, facing it, if it looks into the hall (a look nearby comes first); «Встать» there.
+ * «Открыть» / «Закрыть» before the wardrobe; «Сесть» after standing still by a bed's oak rim, facing it, if it looks into the hall (a look nearby comes first); «Встать» there.
  */
 let restedFor = 0;
-const LABELS = { back: '<i aria-hidden="true">←</i> Назад', sit: 'Сесть', stand: 'Встать' };
+const LABELS = { back: '<i aria-hidden="true">←</i> Назад', sit: 'Сесть', stand: 'Встать', open: 'Открыть', close: 'Закрыть' };
 function updateAction(dt) {
   const rig = app.rig;
   let next = null;
@@ -749,6 +761,7 @@ function updateAction(dt) {
       if (d < bestD && (dx * fx + dz * fz) / d > 0.6) { best = i; bestD = d; }
     });
     if (best >= 0) next = { kind: 'inspect', i: best };
+    else if (app.cabinet.reach(w.pos, w.yaw)) next = { kind: app.cabinet.isOpen ? 'close' : 'open' };
     else if (restedFor >= 0.6 && seatHere()) next = { kind: 'sit' };
   }
   const key = next ? `${next.kind}${next.i ?? ''}` : '';
@@ -771,6 +784,7 @@ function doAction() {
   if (a.kind === 'inspect') rig.inspect(a.i);
   else if (a.kind === 'back') rig.back();
   else if (a.kind === 'stand') rig.stand();
+  else if (a.kind === 'open' || a.kind === 'close') app.cabinet.open(a.kind === 'open');
   else {
     const pose = seatHere();
     if (pose) rig.sit(pose);
@@ -925,6 +939,7 @@ function frame(time) {
     const focus = app.action?.kind === 'inspect' ? app.action.i : app.focusIndex ?? null;
     app.scans.update(dt, { camera, inspect: insp, focus, atmosphere: app.atmosphere });
     app.shoes.update(dt, { camera, light: app.scans.light });
+    app.cabinet.update(dt, { camera });
   }
   if (rig.mode !== 'static') rig.update(dt, { collide });
   else if (Math.abs(camera.fov - rig.fov) > 1e-3) { camera.fov = rig.fov; camera.updateProjectionMatrix(); }
