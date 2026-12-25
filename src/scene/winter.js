@@ -4,6 +4,7 @@ import { buildFir } from './fir.js';
 import { DEG } from './layout.js';
 import { mossCushion } from './park.js';
 import { Skirts } from './skirts.js';
+import { buildSnowfall } from './snowfall.js';
 import { dressBeds } from './winterBeds.js';
 import { snowOnDome } from './winterDome.js';
 
@@ -37,6 +38,8 @@ export function buildWinter({ M, park, dome, sun, upper, hemi }) {
 
   root.add(dressBeds(M, park.beds));
   snowOnDome(dome);
+  const snowfall = buildSnowfall(dome);
+  root.add(snowfall);
 
   const skirts = new Skirts();
   skirts.circle(x, z, R, { width: 1.0, alpha: 0.4 });
@@ -47,7 +50,7 @@ export function buildWinter({ M, park, dome, sun, upper, hemi }) {
 
   winterLight({ M, park, sun, upper, hemi });
 
-  return { root, obstacles: [{ x, z, r: FIR.reach }] };
+  return { root, snowfall, obstacles: [{ x, z, r: FIR.reach }] };
 }
 
 /**

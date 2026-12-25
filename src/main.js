@@ -299,7 +299,10 @@ function setupRig() {
   app.rig = rig;
   // iPhone «Уменьшение движения»: camera moves become cuts behind the veil (followed live if it changes)
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
-  const followMotion = () => { rig.reduceMotion = app.shoes.calm = reduceMotion.matches || params.has('reducemotion'); };
+  const followMotion = () => {
+    const calm = rig.reduceMotion = app.shoes.calm = reduceMotion.matches || params.has('reducemotion');
+    if (app.winter) app.winter.snowfall.visible = !calm;
+  };
   reduceMotion.addEventListener?.('change', followMotion);
   followMotion();
   rig.addEventListener('cut', () => {
