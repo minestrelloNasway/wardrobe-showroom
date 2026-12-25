@@ -255,6 +255,7 @@ function buildDome(M, R, baseY, H, solid) {
   const inward = (p) => centre.clone().sub(p).normalize();
   const MAIN = 16, SUB = 3;
   const oculusTheta = 0.075;
+  glass.userData.frame = { Rs, cy, thetaMax, oculusTheta, bars: MAIN * SUB, main: SUB, panes: 4 }; // where the bars run (see winterDome.js)
   // meridian ribs
   for (let i = 0; i < MAIN * SUB; i++) {
     const phi = (i / (MAIN * SUB)) * Math.PI * 2;

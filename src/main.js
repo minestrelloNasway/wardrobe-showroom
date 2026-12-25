@@ -120,7 +120,6 @@ onTripleTap($('brand-title'), () => hud.toggle());
 async function init() {
   const configP = loadConfig();
   const M = createMaterials();
-  const sky = new Sky(loadSky(scene));
   const { sun, hemi, upper } = setupLighting(scene);
   app.sun = sun;
   app.M = M;
@@ -132,12 +131,14 @@ async function init() {
   app.config = config;
   // ?season=winter: to look at another season without touching config.json
   app.season = SEASONS.includes(params.get('season')) ? params.get('season') : config.season;
+  const winter = app.season === 'winter';
+  const sky = new Sky(loadSky(scene, winter ? 'sky-winter.jpg' : 'sky.jpg'));
   // what only winter needs is fetched only in winter; spring and autumn look like summer for now
-  const winterModule = app.season === 'winter' ? import('./scene/winter.js') : null;
+  const winterModule = winter ? import('./scene/winter.js') : null;
   const [park, built] = await Promise.all([buildPark(M, F), buildPlaces(M, config.places)]);
   scene.add(park.root, built.root);
   if (winterModule) {
-    app.winter = (await winterModule).buildWinter(M, park);
+    app.winter = (await winterModule).buildWinter(M, park, atrium.dome);
     scene.add(app.winter.root);
     park.obstacles.push(...app.winter.obstacles);
   }
@@ -169,7 +170,7 @@ async function init() {
       { at, slot: 'map', file: 'foliage2k_diff.webp', srgb: true, phone: true },
       { at, slot: 'normalMap', file: 'foliage2k_nor.webp' },
     ]),
-    { at: sky.map, slot: 'value', file: 'sky4k.jpg', srgb: true, phone: true, mips: false, aniso: false },
+    { at: sky.map, slot: 'value', file: winter ? 'sky-winter4k.jpg' : 'sky4k.jpg', srgb: true, phone: true, mips: false, aniso: false },
   ] });
   progress.set('build', 1);
   while (!progress.filesDone()) await new Promise((r) => setTimeout(r, 50));

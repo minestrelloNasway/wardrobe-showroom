@@ -22,6 +22,7 @@
 | `limestone_{diff,nor,arm}.webp` | [sandstone_blocks_08](https://polyhaven.com/a/sandstone_blocks_08) | Rob Tuytel | WebP 1K |
 | `rug_{diff,nor,arm}.webp` | [wool_boucle](https://polyhaven.com/a/wool_boucle) | colormass, Rico Cilliers | взят только рельеф (normal); цвет и AO выведены из него |
 | `sky.jpg`, `sky4k.jpg` | [farm_field_puresky](https://polyhaven.com/a/farm_field_puresky) (HDRI) | Dimitrios Savva, Jarod Guest | HDR 2K → LDR JPEG для вида сквозь купол; `sky4k.jpg` только для Ultra: HDR 4K, та же экспозиция, обрезан на 5° выше горизонта (4096×968) |
+| `sky-winter.jpg`, `sky-winter4k.jpg` | [snow_field_2_puresky](https://polyhaven.com/a/snow_field_2_puresky) (HDRI) | Jarod Guest, Sergej Majboroda | зимнее небо, грузится только зимой вместо обычного; HDR 2K и 4K → JPEG, холоднее и контрастнее; `sky-winter4k.jpg` только для Ultra |
 
 ### Растения (glTF → GLB, meshopt, текстуры 1K WebP)
 
@@ -44,6 +45,7 @@
 | `tex/moss_{diff,nor,arm}.webp` | `scripts/build-textures.mjs` | процедурный подушечный мох (шумы Ворли и value noise) |
 | `tex/foliage_{diff,nor}.webp`, `tex/foliage2k_{diff,nor}.webp` | `scripts/build-foliage.mjs` | атлас веточек оливы и листьев самшита, нарисованный кодом; 2K только для Ultra, тот же рисунок лист в лист |
 | `tex/fir_diff.webp` | `scripts/build-fir.mjs` | две веточки хвои с прозрачностью, нарисованы кодом; грузится только зимой, 54 КБ |
+| снег на куполе | `src/scene/winterDome.js` | рисует шейдер стекла, шум считается в браузере, только зимой |
 | ёлка, её огоньки, игрушки и кадка, хвоя и ветки в клумбах | `src/scene/fir.js`, `src/scene/winter.js`, `src/scene/winterBeds.js` | геометрия строится в браузере, только зимой |
 | деревья, кадки, дека, зал | `src/scene/*.js` | геометрия строится в браузере |
 

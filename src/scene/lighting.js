@@ -143,9 +143,9 @@ ${body.replace('\t\tRE_Direct(', '\t\t#if ( UNROLLED_LOOP_INDEX == 0 )\n\t\tdire
   C.lights_fragment_begin = src.slice(0, b) + block + src.slice(e);
 }
 
-export function loadSky(scene) {
+export function loadSky(scene, file = 'sky.jpg') {
   // counted by the loading screen: the hall's light is baked from it
-  const tex = new THREE.TextureLoader(manager).load(assetUrl('assets/tex/sky.jpg'));
+  const tex = new THREE.TextureLoader(manager).load(assetUrl(`assets/tex/${file}`));
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   scene.background = tex;

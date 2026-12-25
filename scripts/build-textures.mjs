@@ -147,14 +147,18 @@ if (want('moss')) {
 
 // Sky: HDR -> exposure-scaled, gently compressed LDR JPEG (sRGB). 2048x1024 whole, the light is baked from it;
 // for «Ultra» 4096 wide with the same exposure, cut 5 degrees above the horizon: the walls hide the rest.
-if (want('sky')) {
+for (const winter of [false, true]) {
+  if (!want(winter ? 'sky-winter' : 'sky')) continue;
+  const src = winter ? 'sky_winter' : 'sky', name = winter ? 'sky-winter' : 'sky';
+  // the overcast winter one: bluer, the clouds more drawn (or it is one flat grey), a step below the snow on the dome
+  const tint = winter ? [0.58, 0.68, 0.83] : [1, 1, 1], contrast = winter ? 1.9 : 1;
   const parse = (file) => {
     const buf = fs.readFileSync(path.join(SRC, 'hdri', file));
     return loader.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
   };
   const loader = new HDRLoader();
   loader.setDataType(THREE.FloatType);
-  const { data, width, height } = parse('sky_2k.hdr');
+  const { data, width, height } = parse(`${src}_2k.hdr`);
   // find a robust white point (99th percentile luminance)
   const lum = new Float32Array(width * height);
   for (let i = 0; i < width * height; i++) lum[i] = 0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2];
@@ -167,7 +171,8 @@ if (want('sky')) {
     const out = Buffer.alloc(w * h * 3);
     for (let i = 0; i < w * h; i++) {
       for (let c = 0; c < 3; c++) {
-        let v = px[i * 4 + c] / white;
+        let v = (px[i * 4 + c] / white) * tint[c];
+        if (contrast !== 1) v *= ((0.2126 * px[i * 4] + 0.7152 * px[i * 4 + 1] + 0.0722 * px[i * 4 + 2]) / median) ** (contrast - 1);
         v = v / (1 + 0.15 * v); // soft shoulder for the brightest cloud edges
         out[i * 3 + c] = Math.max(0, Math.min(255, Math.round(toSRGB(Math.min(v * 1.15, 1)) * 255)));
       }
@@ -175,7 +180,7 @@ if (want('sky')) {
     await sharp(out, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 88, mozjpeg: true }).toFile(path.join(OUT, file));
     console.log(file, w, h);
   };
-  await write(data, width, height, 'sky.jpg');
-  const big = parse('sky_4k.hdr');
-  await write(big.data, big.width, Math.ceil((big.height * 85) / 180), 'sky4k.jpg');
+  await write(data, width, height, `${name}.jpg`);
+  const big = parse(`${src}_4k.hdr`);
+  await write(big.data, big.width, Math.ceil((big.height * 85) / 180), `${name}4k.jpg`);
 }

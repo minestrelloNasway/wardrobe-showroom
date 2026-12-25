@@ -5,6 +5,7 @@ import { DEG } from './layout.js';
 import { mossCushion } from './park.js';
 import { Skirts } from './skirts.js';
 import { dressBeds } from './winterBeds.js';
+import { snowOnDome } from './winterDome.js';
 
 /**
  * Everything that is in the hall only with `"season": "winter"`. main.js imports this file only then, so in
@@ -15,7 +16,7 @@ import { dressBeds } from './winterBeds.js';
  */
 export const FIR = { angle: 147, distance: 10.5, tub: 0.42, H: 0.46, reach: 1.3 }; // reach: how close one can walk (m from the trunk)
 
-export function buildWinter(M, park) {
+export function buildWinter(M, park, dome) {
   const root = new THREE.Group();
   root.name = 'winter';
   const x = Math.sin(FIR.angle * DEG) * FIR.distance, z = Math.cos(FIR.angle * DEG) * FIR.distance;
@@ -34,6 +35,7 @@ export function buildWinter(M, park) {
   root.add(buildFir(M, new THREE.Vector3(x, soil, z), { seed: 12, height: 4.3 }).root);
 
   root.add(dressBeds(M, park.beds));
+  snowOnDome(dome);
 
   const skirts = new Skirts();
   skirts.circle(x, z, R, { width: 1.0, alpha: 0.4 });
