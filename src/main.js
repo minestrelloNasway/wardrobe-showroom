@@ -137,7 +137,7 @@ async function init() {
   const [park, built] = await Promise.all([buildPark(M, F), buildPlaces(M, config.places)]);
   scene.add(park.root, built.root);
   if (winterModule) {
-    app.winter = (await winterModule).buildWinter(M);
+    app.winter = (await winterModule).buildWinter(M, park);
     scene.add(app.winter.root);
     park.obstacles.push(...app.winter.obstacles);
   }

@@ -7,10 +7,15 @@ const DISSOLVE = /* glsl */`
           float d2 = dot(vViewPosition, vViewPosition);
           if (d2 < band.y * band.y && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= smoothstep(band.x, band.y, sqrt(d2))) discard; }`;
 
-/** Only the dissolve, for a material that keeps its full lighting. */
-export const dissolveNear = (material) => patchShader(material, 'dissolve', (shader) => {
+/** The smaller mips thin a card's outline out: past level `from` it is filled up again. */
+const fillOutline = ({ from, gain }) => /* glsl */`
+        { vec2 tuv = vMapUv * vec2(textureSize(map, 0)), dx = dFdx(tuv), dy = dFdy(tuv);
+          diffuseColor.a *= 1.0 + max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))) - ${from.toFixed(1)}, 0.0) * ${gain.toFixed(2)}; }`;
+
+/** Only the dissolve (and the outline's filling), for a material that keeps its full lighting. */
+export const dissolveNear = (material, alphaFill = null) => patchShader(material, `dissolve${alphaFill ? 'fill' : ''}`, (shader) => {
   shader.uniforms.uNearFade = foliageUniforms.uNearFade;
-  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uNearFade;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>${DISSOLVE}`);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec2 uNearFade;').replace('#include <alphatest_fragment>', `${alphaFill ? fillOutline(alphaFill) : ''}\n#include <alphatest_fragment>${DISSOLVE}`);
 });
 
 /**
@@ -57,9 +62,7 @@ export function ambientOnly(material, name, { attributes = '', pars = '', uv = '
     shader.fragmentShader = f
       .replace('#include <common>', `#include <common>\nuniform vec2 uNearFade; varying vec3 vAmbient;\n${pars}`)
       .replace('#include <alphatest_fragment>', `
-        ${alphaFill ? `{ // the smaller mips thin a card's outline out: past level ${alphaFill.from} it is filled up again
-          vec2 tuv = vMapUv * vec2(textureSize(map, 0)), dx = dFdx(tuv), dy = dFdy(tuv);
-          diffuseColor.a *= 1.0 + max(0.5 * log2(max(dot(dx, dx), dot(dy, dy))) - ${alphaFill.from.toFixed(1)}, 0.0) * ${alphaFill.gain.toFixed(2)}; }` : ''}
+        ${alphaFill ? fillOutline(alphaFill) : ''}
         #include <alphatest_fragment>${DISSOLVE}`)
       .replace('#include <emissivemap_fragment>', `${albedo}\n#include <emissivemap_fragment>\nreflectedLight.indirectDiffuse = diffuseColor.rgb * vAmbient;\n${glow}`);
   });

@@ -44,7 +44,7 @@
 | `tex/moss_{diff,nor,arm}.webp` | `scripts/build-textures.mjs` | процедурный подушечный мох (шумы Ворли и value noise) |
 | `tex/foliage_{diff,nor}.webp`, `tex/foliage2k_{diff,nor}.webp` | `scripts/build-foliage.mjs` | атлас веточек оливы и листьев самшита, нарисованный кодом; 2K только для Ultra, тот же рисунок лист в лист |
 | `tex/fir_diff.webp` | `scripts/build-fir.mjs` | две веточки хвои с прозрачностью, нарисованы кодом; грузится только зимой, 54 КБ |
-| ёлка, её огоньки, игрушки и кадка | `src/scene/fir.js`, `src/scene/winter.js` | геометрия строится в браузере, только зимой |
+| ёлка, её огоньки, игрушки и кадка, хвоя и ветки в клумбах | `src/scene/fir.js`, `src/scene/winter.js`, `src/scene/winterBeds.js` | геометрия строится в браузере, только зимой |
 | деревья, кадки, дека, зал | `src/scene/*.js` | геометрия строится в браузере |
 
 ## Шрифты — SIL Open Font License 1.1

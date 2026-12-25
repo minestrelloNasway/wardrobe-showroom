@@ -138,7 +138,7 @@ export function generateFir({ seed = 1, height = 4.3, clear = 0.42, radius = 1.2
 }
 
 /** The outline of a spray as a bent strip, cut close to the needles: an empty corner is still a pixel to shade. */
-function sprayGeometry() {
+export function sprayGeometry() {
   const rows = [[0, 0.04], [0.1, 0.15], [0.3, 0.19], [0.56, 0.17], [0.965, 0.03]];
   const pos = [], uv = [], nor = [], idx = [];
   rows.forEach(([u, half], j) => {
@@ -159,6 +159,10 @@ function sprayGeometry() {
   return g;
 }
 
+export const FILL = { from: 3.4, gain: 0.3 };
+/** The sprays' picture. Many layers deep: one plain lookup each, no anisotropy. */
+export const firMap = () => loadTexture('assets/tex/fir_diff.webp', { srgb: true, wrap: THREE.MirroredRepeatWrapping, aniso: false });
+
 /** The needles: ambient light per vertex, the shade and the lamps' warmth from the instance, the colour from the atlas. */
 function needleMaterial(map, axis) {
   const m = new THREE.MeshStandardMaterial({ name: 'fir', map, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -172,7 +176,7 @@ function needleMaterial(map, axis) {
     // lit as a whole crown, not card by card: the normals lean out from the trunk
     vertex: `vec3 o = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz; o.xz -= uAxis; o.y = 0.5 * length(o.xz) + 0.08; o = normalize(o);
       worldN = normalize(mix(dot(worldN, o) < 0.0 ? -worldN : worldN, o, 0.55));`,
-    alphaFill: { from: 3.4, gain: 0.3 },
+    alphaFill: FILL,
     glow: `reflectedLight.indirectDiffuse *= vOpen * 1.3;
       totalEmissiveRadiance += (diffuseColor.rgb + 0.008) * vec3(1.0, 0.66, 0.42) * vWarm * 1.35; // paler than the lamps, or the green by them turns lime`,
   });
@@ -194,7 +198,7 @@ function lampMaterial(uniforms) {
   });
 }
 
-const instanced = (geometry, material, matrices, shadow = true) => {
+export const instanced = (geometry, material, matrices, shadow = true) => {
   const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
   matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
   mesh.castShadow = mesh.receiveShadow = shadow;
@@ -224,8 +228,7 @@ export function buildFir(M, at, options) {
 
   // eight slices round the trunk, each a mesh of its own: three.js draws the nearest first, so the far side
   // of the crown is mostly hidden before it is shaded
-  const leaf = sprayGeometry(), map = loadTexture('assets/tex/fir_diff.webp', { srgb: true, wrap: THREE.MirroredRepeatWrapping, aniso: false }), // many layers deep: one plain lookup each
-    needle = needleMaterial(map, new THREE.Vector2(at.x, at.z)), SLICES = 8, needles = [];
+  const leaf = sprayGeometry(), map = firMap(), needle = needleMaterial(map, new THREE.Vector2(at.x, at.z)), SLICES = 8, needles = [];
   for (let k = 0; k < SLICES; k++) {
     const mid = (k / SLICES) * Math.PI * 2, centre = new THREE.Vector3(Math.sin(mid) * 0.7, height * 0.4, Math.cos(mid) * 0.7);
     const own = fir.sprays.filter((s) => { const p = s.at.clone().addScaledVector(s.x, s.len * 0.5); return (Math.round((Math.atan2(p.x, p.z) / (Math.PI * 2)) * SLICES) + SLICES) % SLICES === k; });
