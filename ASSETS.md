@@ -44,7 +44,7 @@
 | `models/mannequin.glb` | `scripts/build-mannequin.mjs` | гладкий манекен без лица из функции расстояния (SDF), marching cubes, meshopt |
 | `tex/moss_{diff,nor,arm}.webp` | `scripts/build-textures.mjs` | процедурный подушечный мох (шумы Ворли и value noise) |
 | `tex/foliage_{diff,nor}.webp`, `tex/foliage2k_{diff,nor}.webp` | `scripts/build-foliage.mjs` | атлас веточек оливы и листьев самшита, нарисованный кодом; 2K только для Ultra, тот же рисунок лист в лист |
-| `tex/fir_diff.webp` | `scripts/build-fir.mjs` | две веточки хвои с прозрачностью, нарисованы кодом; грузится только зимой, 54 КБ |
+| `tex/fir_diff.webp` | `scripts/build-fir.mjs` | две веточки хвои с прозрачностью, нарисованы кодом; грузится только зимой, 57 КБ |
 | снег на куполе | `src/scene/winterDome.js` | рисует шейдер стекла, шум считается в браузере, только зимой |
 | снегопад | `src/scene/snowfall.js` | точки в шейдере, только зимой |
 | ёлка, её огоньки, игрушки и кадка, хвоя и ветки в клумбах | `src/scene/fir.js`, `src/scene/winter.js`, `src/scene/winterBeds.js` | геометрия строится в браузере, только зимой |

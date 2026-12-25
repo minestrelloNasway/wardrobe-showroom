@@ -196,6 +196,7 @@ export function buildAtrium(M) {
   const solidGroup = solid.build({ name: 'atrium-solid' });
   const lightGroup = lights.build({ name: 'atrium-lights', castShadow: false, receiveShadow: false });
   const upperGroup = upper.build({ name: 'atrium-upper' });
+  upperGroup.add(dome.userData.cap);
   upperGroup.traverse((o) => o.layers.set(UPPER_LAYER)); // not in the sun's sharp shadow map, only in the soft one
   root.add(solidGroup, lightGroup, upperGroup, dome, skirts.build());
   return { root, dome, domeBase, shoeBay, materials: { wallMat, floorMat } };
@@ -277,12 +278,38 @@ function buildDome(M, R, baseY, H, solid) {
   {
     const pts = []; for (let s = 0; s < 64; s++) pts.push(sph(oculusTheta, (s / 64) * Math.PI * 2, Rs - 0.01));
     solid.add(M.steel, sweepRect(pts, inward, 0.14, 0.3, true));
-    const cap = new THREE.CircleGeometry(Math.sin(oculusTheta) * Rs + 0.05, 48); cap.rotateX(Math.PI / 2);
-    solid.add(M.steel, cap, new THREE.Matrix4().makeTranslation(0, cy + Math.cos(oculusTheta) * Rs - 0.02, 0));
+    glass.userData.cap = domeCap(M, Math.sin(oculusTheta) * Rs + 0.05, cy + Math.cos(oculusTheta) * Rs - 0.02);
     const base = []; for (let s = 0; s < 160; s++) base.push(sph(thetaMax, (s / 160) * Math.PI * 2, Rs - 0.01));
     solid.add(M.steel, sweepRect(base, inward, 0.18, 0.22, true));
   }
   return glass;
+}
+
+/**
+ * The lid over the oculus, seen from below: a flat border, one thin raised ring and a panel set a little deeper.
+ * The shade by the ring and under the beam round it is painted into the vertices: no light, no shadow map more.
+ */
+function domeCap(M, R, y) {
+  // [radius, height, tone], from the middle outwards; the beam round the oculus covers what lies past 1 m
+  const rows = [[0, 0.045, 1.03], [0.3, 0.045, 1.02], [0.52, 0.045, 0.97], [0.64, 0.045, 0.88], [0.7, 0.045, 0.74], [0.712, 0.04, 0.68], [0.716, -0.012, 0.8], [0.724, -0.026, 1.0], [0.74, -0.034, 1.1], [0.756, -0.026, 1.06], [0.764, -0.012, 0.9],
+    [0.768, 0, 0.72], [0.79, 0, 0.8], [0.84, 0, 0.93], [0.89, 0, 0.95], [0.95, 0, 0.84], [1.0, 0, 0.68], [R, 0, 0.62]];
+  const g = new THREE.LatheGeometry(rows.map(([r, h]) => new THREE.Vector2(r, h)), 96), tone = g.attributes.position, n = g.attributes.normal, colour = [];
+  for (let i = 0; i < tone.count; i++) {
+    const [r, , t] = rows[i % rows.length], turn = Math.cos(Math.atan2(tone.getX(i), tone.getZ(i)) - 0.6);
+    const k = t * (1 + 0.05 * turn * Math.min(r / 0.6, 1)); // a touch more from the brighter side of the sky
+    colour.push(k, k, k);
+    // all of it looks down, or the sun would draw a hard edge on the ring's side
+    const l = Math.hypot(n.getX(i) * 0.35, 1, n.getZ(i) * 0.35);
+    n.setXYZ(i, (n.getX(i) * 0.35) / l, -1 / l, (n.getZ(i) * 0.35) / l);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colour, 3));
+  g.translate(0, y - 0.05, 0); // the panel has to stay under the crown of the glass
+  const m = M.steel.clone();
+  m.name = 'dome-cap'; m.vertexColors = true;
+  const cap = new THREE.Mesh(g, m);
+  cap.name = 'dome-cap';
+  cap.castShadow = cap.receiveShadow = true;
+  return cap;
 }
 
 /**

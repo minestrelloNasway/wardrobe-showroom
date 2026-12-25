@@ -44,8 +44,9 @@ function wood(pts, r0, r1, c) {
   }
 }
 
-// linear colours: a deep cold green, only a shade lighter on this year's tips, the pale underside seldom
-const DEEP = [0.010, 0.030, 0.019], GREEN = [0.025, 0.066, 0.035], YOUNG = [0.034, 0.084, 0.046], UNDER = [0.066, 0.108, 0.094];
+// linear colours: a deep natural green, a shade lighter on this year's tips (never lime), the pale underside seldom.
+// Less blue than on a photograph: the winter light in the hall and the haze put it back
+const DEEP = [0.0140, 0.032, 0.0150], GREEN = [0.041, 0.077, 0.030], YOUNG = [0.058, 0.101, 0.039], UNDER = [0.076, 0.118, 0.088];
 const mix = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 
 /** Needles along a twig: `layer` 0 lies below it (dark, long, spread wide), 1 on top (lighter, combed forward). */

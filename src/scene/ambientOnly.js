@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { foliageUniforms } from './foliage.js';
 import { patchShader } from './materials.js';
 
@@ -24,9 +25,9 @@ export const dissolveNear = (material, alphaFill = null) => patchShader(material
  * of the whole lighting per pixel. No highlights, no shadow lookups; the shade they stand in is the caller's.
  *
  * GLSL hooks, all optional: `pars` (both shaders), `vertex` (may change `worldN`, sets own varyings),
- * `albedo` (changes `diffuseColor`), `glow` (adds to `totalEmissiveRadiance`).
+ * `albedo` (changes `diffuseColor`), `glow` (adds to `totalEmissiveRadiance`). `haze`: the share of the hall's haze it takes.
  */
-export function ambientOnly(material, name, { attributes = '', pars = '', uv = '', vertex = '', project = '', albedo = '', glow = '', alphaFill = null, uniforms = {} } = {}) {
+export function ambientOnly(material, name, { attributes = '', pars = '', uv = '', vertex = '', project = '', albedo = '', glow = '', haze = 1, alphaFill = null, uniforms = {} } = {}) {
   material.userData.ambientOnly = true; // see StaticLight.attach()
   return patchShader(material, `ambient-${name}`, (shader) => {
     Object.assign(shader.uniforms, uniforms, { uNearFade: foliageUniforms.uNearFade });
@@ -59,6 +60,7 @@ export function ambientOnly(material, name, { attributes = '', pars = '', uv = '
         }`);
     let f = shader.fragmentShader;
     for (const chunk of ['roughnessmap_fragment', 'metalnessmap_fragment', 'normal_fragment_begin', 'normal_fragment_maps', 'clearcoat_normal_fragment_begin', 'clearcoat_normal_fragment_maps', 'lights_physical_fragment', 'lights_fragment_begin', 'lights_fragment_maps', 'lights_fragment_end', 'aomap_fragment']) f = f.replace(`#include <${chunk}>`, '');
+    if (haze !== 1) f = f.replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace('fogColor, fogFactor', `fogColor, fogFactor * ${haze.toFixed(2)}`));
     shader.fragmentShader = f
       .replace('#include <common>', `#include <common>\nuniform vec2 uNearFade; varying vec3 vAmbient;\n${pars}`)
       .replace('#include <alphatest_fragment>', `
